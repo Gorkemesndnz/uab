@@ -1,0 +1,37 @@
+# --- IDE ---
+# .idea/dataSources.local.xml kayitli veritabani parolasi tutabiliyor,
+# workspace.xml ise kisiye ozel pencere/sekme durumu -- ikisi de depoya girmemeli.
+.idea/
+*.iml
+.vscode/
+
+# --- Java / Maven ---
+target/
+*.class
+*.jar
+*.war
+
+# --- Node / frontend ---
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# --- Loglar ---
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Ortam degiskenleri ---
+# JWT_SECRET gibi gercek sirlar bu dosyalarda tutulur, asla commit edilmez.
+.env
+.env.*
+!.env.example
+
+# --- Isletim sistemi ---
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,81 @@
+package com.uab.backend.dto;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+public class ExamResultResponse {
+
+    private UUID id;
+    private UUID examId;
+    private String examName;
+    private String examCode;
+    private LocalDate examDate;
+    private String candidateTcNo;
+    private String candidateFullName;
+    private String status;
+    private String explanation;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+
+    public ExamResultResponse(UUID id, UUID examId, String examName, String examCode,
+                               LocalDate examDate, String candidateTcNo,
+                               String candidateFullName, String status, String explanation,
+                               LocalDateTime createdAt, LocalDateTime updatedAt) {
+        this.id = id;
+        this.examId = examId;
+        this.examName = examName;
+        this.examCode = examCode;
+        this.examDate = examDate;
+        this.candidateTcNo = candidateTcNo;
+        this.candidateFullName = candidateFullName;
+        this.status = status;
+        this.explanation = explanation;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getExamId() {
+        return examId;
+    }
+
+    public String getExamName() {
+        return examName;
+    }
+
+    public String getExamCode() {
+        return examCode;
+    }
+
+    public LocalDate getExamDate() {
+        return examDate;
+    }
+
+    public String getCandidateTcNo() {
+        return candidateTcNo;
+    }
+
+    public String getCandidateFullName() {
+        return candidateFullName;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public String getExplanation() {
+        return explanation;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+}

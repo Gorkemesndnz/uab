@@ -1,0 +1,166 @@
+package com.uab.backend.service;
+
+import com.uab.backend.dto.ExamResultRequest;
+import com.uab.backend.dto.ExamResultResponse;
+import com.uab.backend.entity.Exam;
+import com.uab.backend.entity.ExamResult;
+import com.uab.backend.entity.ResultStatus;
+import com.uab.backend.entity.Role;
+import com.uab.backend.entity.User;
+import com.uab.backend.exception.DuplicateResourceException;
+import com.uab.backend.exception.ResourceNotFoundException;
+import com.uab.backend.repository.ExamRepository;
+import com.uab.backend.repository.ExamResultRepository;
+import com.uab.backend.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+/**
+ * ExamResultService birim testleri. Servis, giriş yapan admin'in TC no'sunu
+ * SecurityContextHolder'dan okuduğu için, admin gerektiren testlerde
+ * SecurityContextHolder önce elle dolduruluyor (gerçek bir HTTP isteği yok).
+ */
+@ExtendWith(MockitoExtension.class)
+class ExamResultServiceTest {
+
+    @Mock
+    private ExamResultRepository examResultRepository;
+
+    @Mock
+    private ExamRepository examRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @InjectMocks
+    private ExamResultService examResultService;
+
+    private Exam exam;
+    private User admin;
+
+    @BeforeEach
+    void setUp() {
+        exam = new Exam();
+        exam.setId(UUID.randomUUID());
+        exam.setExamName("ALES 2026");
+        exam.setExamCode("ALES-2026-C");
+        exam.setExamDate(LocalDate.of(2026, 5, 10));
+
+        admin = new User();
+        admin.setId(UUID.randomUUID());
+        admin.setTcNo("11111111111");
+        admin.setRole(Role.ADMIN);
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("11111111111", null, List.of()));
+    }
+
+    @Test
+    void create_savesResult_whenNoDuplicateExists() {
+        ExamResultRequest request = new ExamResultRequest();
+        request.setExamId(exam.getId());
+        request.setCandidateTcNo("12345678901");
+        request.setCandidateFullName("Aday Bir");
+        request.setStatus("APPROVED");
+
+        when(examRepository.findById(exam.getId())).thenReturn(Optional.of(exam));
+        when(examResultRepository.findByExamIdAndCandidateTcNo(exam.getId(), "12345678901"))
+                .thenReturn(Optional.empty());
+        when(userRepository.findByTcNo("11111111111")).thenReturn(Optional.of(admin));
+        when(examResultRepository.save(any(ExamResult.class))).thenAnswer(invocation -> {
+            ExamResult saved = invocation.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+        });
+
+        ExamResultResponse response = examResultService.create(request);
+
+        assertThat(response.getCandidateTcNo()).isEqualTo("12345678901");
+        assertThat(response.getStatus()).isEqualTo("APPROVED");
+        verify(examResultRepository).save(any(ExamResult.class));
+    }
+
+    @Test
+    void create_throwsDuplicateResourceException_whenSameExamAndTcNoAlreadyExists() {
+        ExamResultRequest request = new ExamResultRequest();
+        request.setExamId(exam.getId());
+        request.setCandidateTcNo("12345678901");
+        request.setCandidateFullName("Aday Bir");
+
+        ExamResult existing = new ExamResult();
+        existing.setId(UUID.randomUUID());
+
+        when(examRepository.findById(exam.getId())).thenReturn(Optional.of(exam));
+        when(examResultRepository.findByExamIdAndCandidateTcNo(exam.getId(), "12345678901"))
+                .thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> examResultService.create(request))
+                .isInstanceOf(DuplicateResourceException.class)
+                .hasMessageContaining("12345678901");
+
+        verify(examResultRepository, never()).save(any());
+    }
+
+    @Test
+    void create_throwsResourceNotFoundException_whenExamDoesNotExist() {
+        UUID missingExamId = UUID.randomUUID();
+        ExamResultRequest request = new ExamResultRequest();
+        request.setExamId(missingExamId);
+        request.setCandidateTcNo("12345678901");
+        request.setCandidateFullName("Aday Bir");
+
+        when(examRepository.findById(missingExamId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> examResultService.create(request))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verify(examResultRepository, never()).save(any());
+    }
+
+    @Test
+    void getById_throwsResourceNotFoundException_whenResultDoesNotExist() {
+        UUID missingId = UUID.randomUUID();
+        when(examResultRepository.findById(missingId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> examResultService.getById(missingId))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void update_onlyChangesProvidedFields() {
+        ExamResult existing = new ExamResult();
+        existing.setId(UUID.randomUUID());
+        existing.setExam(exam);
+        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateFullName("Eski İsim");
+        existing.setStatus(ResultStatus.PENDING);
+
+        ExamResultRequest request = new ExamResultRequest();
+        request.setStatus("APPROVED");
+        // candidateFullName ve explanation gönderilmiyor -- değişmemeli
+
+        when(examResultRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+        when(examResultRepository.save(any(ExamResult.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ExamResultResponse response = examResultService.update(existing.getId(), request);
+
+        assertThat(response.getStatus()).isEqualTo("APPROVED");
+        assertThat(response.getCandidateFullName()).isEqualTo("Eski İsim");
+    }
+}

@@ -1,0 +1,157 @@
+package com.uab.backend.exception;
+
+import com.uab.backend.dto.ErrorResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+import java.time.LocalDateTime;
+import java.util.stream.Collectors;
+
+@RestControllerAdvice //"Bu sınıf, projedeki TÜM controller'lardan fırlatılan exception'ları dinlesin/yakalasın.
+// " Yani tek bir controller'a değil, tüm API'ye bağlı çalışır.
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(ResourceNotFoundException.class)   //bu metoda özel bir annotation, "bu metot, spesifik olarak ResourceNotFoundException tipindeki hataları yakalasın" diyor.
+    // Projenin herhangi bir yerinde throw new ResourceNotFoundException(...) çalıştığında, Spring otomatik olarak bu metodu çağırır.
+    public ResponseEntity<ErrorResponse> handleResourceNotFound(
+            ResourceNotFoundException ex, HttpServletRequest request) {
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.NOT_FOUND.value());
+        body.setError(HttpStatus.NOT_FOUND.getReasonPhrase());
+        body.setMessage(ex.getMessage());
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+    }
+
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateResource(
+            DuplicateResourceException ex, HttpServletRequest request) {
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.CONFLICT.value());
+        body.setError(HttpStatus.CONFLICT.getReasonPhrase());
+        body.setMessage(ex.getMessage());
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidCredentials(
+            InvalidCredentialsException ex, HttpServletRequest request) {
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.UNAUTHORIZED.value());
+        body.setError(HttpStatus.UNAUTHORIZED.getReasonPhrase());
+        body.setMessage(ex.getMessage());
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(
+            DataIntegrityViolationException ex, HttpServletRequest request) {
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.CONFLICT.value());
+        body.setError(HttpStatus.CONFLICT.getReasonPhrase());
+        body.setMessage("Bu kayıt başka kayıtlar tarafından kullanıldığı için işlem yapılamadı");
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    /**
+     * @Valid ile işaretlenmiş DTO'daki kısıtlar (NotBlank, Pattern, Size...) ihlal edilince.
+     * Hangi alanların neden geçersiz olduğunu tek tek mesajda toplar.
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidationError(
+            MethodArgumentNotValidException ex, HttpServletRequest request) {
+
+        String details = ex.getBindingResult().getFieldErrors().stream()
+                .map(fieldError -> fieldError.getField() + ": " + fieldError.getDefaultMessage())
+                .collect(Collectors.joining("; "));
+
+        return badRequest(details.isBlank() ? "Gönderilen veri geçersiz" : details, request);
+    }
+
+    /**
+     * Gövde hiç okunamadığında: bozuk JSON, geçersiz enum değeri
+     * (örn. status: "BOYLE_BIR_STATUS_YOK"), yanlış tipte alan vb.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableBody(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+
+        return badRequest("İstek gövdesi okunamadı — JSON formatını ve alan değerlerini kontrol edin", request);
+    }
+
+    /**
+     * URL'deki parametre beklenen tipe çevrilemediğinde (örn. UUID beklenen yere "abc" gelmesi).
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+
+        return badRequest("'" + ex.getName() + "' parametresi geçersiz formatta", request);
+    }
+
+    /**
+     * Geçersiz enum değeri servis katmanında valueOf ile çevrilmeye çalışıldığında
+     * (örn. Excel import satırında hatalı status) IllegalArgumentException fırlar.
+     * Java'nın ham mesajı iç paket/sınıf yolunu ifşa ettiği için ("No enum constant
+     * com.uab.backend.entity.ExamStatus.X") temizlenip kullanıcıya sadeleştirilmiş
+     * bir mesaj döndürülür.
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalArgument(
+            IllegalArgumentException ex, HttpServletRequest request) {
+
+        String rawMessage = ex.getMessage();
+
+        if (rawMessage != null && rawMessage.startsWith("No enum constant")) {
+            String invalidValue = rawMessage.substring(rawMessage.lastIndexOf('.') + 1);
+            return badRequest("Geçersiz değer: '" + invalidValue + "'", request);
+        }
+
+        return badRequest(rawMessage != null ? rawMessage : "Geçersiz değer", request);
+    }
+
+    /**
+     * Zorunlu bir id null geldiğinde repository katmanı bu hatayı fırlatır
+     * (örn. examId gönderilmeden sonuç oluşturma denemesi).
+     */
+    @ExceptionHandler(InvalidDataAccessApiUsageException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidDataAccess(
+            InvalidDataAccessApiUsageException ex, HttpServletRequest request) {
+
+        return badRequest("Zorunlu bir alan eksik veya geçersiz", request);
+    }
+
+    private ResponseEntity<ErrorResponse> badRequest(String message, HttpServletRequest request) {
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.BAD_REQUEST.value());
+        body.setError(HttpStatus.BAD_REQUEST.getReasonPhrase());
+        body.setMessage(message);
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+}

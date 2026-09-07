@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: uab-postgres
+    environment:
+      POSTGRES_DB: examresult
+      POSTGRES_USER: examresult_app
+      POSTGRES_PASSWORD: examresult_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

@@ -1,0 +1,133 @@
+# UAB — Sınav Sonuç Görüntüleme Platformu
+
+Adayların kendi sınav sonuçlarını görüntüleyebildiği, adminlerin sınav ve
+sonuç kayıtlarını (Excel toplu yükleme dahil) yönetebildiği bir platform.
+
+Bu proje **öğrenme amaçlı** geliştirildi — backend, Spring Boot ve Spring
+Security'yi sıfırdan öğrenmek için adım adım elle yazıldı. Mimari kararların
+gerekçeleri [docs/adr/](docs/adr/README.md) altında ADR (Architecture Decision
+Record) olarak kayıtlıdır.
+
+## Teknoloji Yığını
+
+| Katman   | Teknoloji |
+|----------|-----------|
+| Backend  | Java 25, Spring Boot 4.1.1, Maven, Spring Data JPA, Spring Security (JWT), Flyway |
+| Veritabanı | PostgreSQL 16 (Docker) |
+| Frontend | React (Vite, Node 24.19.0) — bkz. `frontend/` |
+| Test     | JUnit 5, Mockito, Testcontainers |
+| API Dokümantasyonu | springdoc-openapi (Swagger UI) |
+
+## Ön Gereksinimler
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- JDK 25 ([Oracle](https://www.oracle.com/java/technologies/downloads/) veya eşdeğeri)
+- Node.js 24.19.0 (frontend için)
+- IntelliJ IDEA (backend) / VS Code (frontend) — opsiyonel ama önerilir
+
+## Kurulum
+
+### 1. Veritabanını ayağa kaldır
+
+Proje kök dizininde:
+
+```bash
+docker compose up -d
+```
+
+Bu, `uab-postgres` adında bir PostgreSQL 16 container'ı başlatır (host port
+`5433`, container içi standart `5432` — 5432 zaten kullanımdaysa diye
+kaydırıldı). `docker ps` ile `uab-postgres`'in `Up` durumda olduğunu
+doğrulayabilirsin.
+
+### 2. `JWT_SECRET` ortam değişkenini ayarla
+
+Backend, JWT imzalama anahtarını **kaynak koduna gömmez** — ortam
+değişkeninden okur (bkz. `backend/src/main/resources/application.yaml`).
+IntelliJ'de: Run Configuration → Edit Configurations → Environment
+variables alanına ekle:
+
+```
+JWT_SECRET=<en az 32 karakter uzunluğunda rastgele/güvenli bir metin>
+```
+
+Terminalden çalıştırıyorsan:
+
+```bash
+JWT_SECRET="<gizli-anahtarin>" ./mvnw spring-boot:run
+```
+
+`JWT_EXPIRATION_MS` (opsiyonel, varsayılan `3600000` = 1 saat) token
+geçerlilik süresini milisaniye cinsinden belirler.
+
+### 3. Backend'i çalıştır
+
+```bash
+cd backend
+./mvnw spring-boot:run
+```
+
+Backend `http://localhost:8080` üzerinde ayağa kalkar. İlk çalıştırmada
+Flyway migration'ları (`V1__init_schema.sql`, `V2__seed_users.sql`,
+`V3__audit_logs_actor_nullable.sql`) otomatik uygulanır ve iki sabit
+kullanıcı seed edilir (bkz. Test Kullanıcıları).
+
+### 4. API dokümantasyonu (Swagger UI)
+
+Backend ayaktayken: **http://localhost:8080/swagger-ui.html**
+
+Sağ üstteki **Authorize** butonuna, `/api/auth/login`'den aldığın token'ı
+(başına `Bearer` yazmadan, sadece token'ın kendisini) yapıştırarak korumalı
+endpoint'leri doğrudan Swagger UI üzerinden deneyebilirsin.
+
+## Test Kullanıcıları
+
+Register ekranı yok — sabit iki kullanıcı DB seed migration'ı ile önceden
+tanımlı (bkz. [ADR-0011](docs/adr/0011-tc-no-only-login-no-registration.md)):
+
+| Rol      | TC No         | Şifre       |
+|----------|---------------|-------------|
+| Admin    | `11111111111` | `111111111` |
+| Aday     | `12345678901` | `123456789` |
+
+## Testleri Çalıştırma
+
+```bash
+cd backend
+./mvnw test
+```
+
+Unit testler (Mockito, mock repository) ve integration testler
+(Testcontainers ile gerçek bir PostgreSQL container'ına karşı) birlikte
+çalışır — integration testler için **Docker Desktop'ın açık olması gerekir**.
+
+## Proje Yapısı
+
+```
+uab/
+├── docker-compose.yaml     # PostgreSQL container tanımı
+├── docs/                   # Mimari dokümantasyon + ADR'ler
+├── backend/                # Spring Boot uygulaması
+│   └── src/main/java/com/uab/backend/
+│       ├── entity/         # JPA entity'leri (User, Exam, ExamResult, AuditLog)
+│       ├── repository/     # Spring Data JPA repository'leri
+│       ├── dto/            # İstek/cevap veri taşıma nesneleri
+│       ├── service/        # İş mantığı katmanı
+│       ├── controller/     # REST endpoint'leri
+│       ├── security/       # JWT üretimi/doğrulaması, filtreler
+│       ├── audit/          # AOP + Event tabanlı audit loglama
+│       ├── exception/      # Custom exception'lar + merkezi hata yönetimi
+│       └── config/         # Spring Security, OpenAPI ayarları
+└── frontend/                # React uygulaması (Vite)
+```
+
+## Mimari Dokümantasyon
+
+Detaylı mimari kararlar, domain modeli, API sözleşmesi ve test stratejisi
+için [docs/](docs/) klasörüne bakabilirsin — özellikle:
+
+- [docs/00-ARCHITECTURE.md](docs/00-ARCHITECTURE.md) — genel mimari
+- [docs/01-DOMAIN-MODEL.md](docs/01-DOMAIN-MODEL.md) — entity'ler ve ilişkiler
+- [docs/02-API-CONTROLLER-DTO.md](docs/02-API-CONTROLLER-DTO.md) — API katmanı tasarımı
+- [docs/09-ROADMAP.md](docs/09-ROADMAP.md) — fazlı geliştirme planı
+- [docs/adr/](docs/adr/README.md) — tüm mimari kararların gerekçeleri

@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Alert, Button, Loader } from '@mantine/core'
+import AppHeader from '../components/AppHeader'
+import ResultStatusBadge from '../components/ResultStatusBadge'
+import { fetchMyResults } from '../api/endpoints'
+import { errorMessage } from '../api/client'
+import { formatDate } from '../utils/format'
+
+export default function CandidateResultsPage() {
+  const [results, setResults] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+
+  const load = useCallback(async ({ initial = false } = {}) => {
+    if (!initial) setLoading(true)
+    setError(null)
+    try {
+      setResults(await fetchMyResults())
+    } catch (err) {
+      setError(errorMessage(err, 'Sonuçlar yüklenemedi'))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  // Sayfa açılışında veriyi bir kez çek. `loading` zaten true başladığı
+  // için ilk yüklemede tekrar true'ya çekmiyoruz.
+  useEffect(() => {
+    load({ initial: true })
+  }, [load])
+
+  return (
+    <div className="min-h-full bg-slate-100">
+      <AppHeader title="Sınav Sonuçlarım" />
+
+      <main className="mx-auto max-w-3xl px-4 py-8">
+        {loading && (
+          <div className="flex justify-center py-16">
+            <Loader color="uabRed" />
+          </div>
+        )}
+
+        {!loading && error && (
+          <Alert color="red" variant="light" radius="md" title="Sonuçlar yüklenemedi">
+            <p>{error}</p>
+            <Button variant="light" color="red" size="xs" className="mt-3" onClick={() => load()}>
+              Tekrar dene
+            </Button>
+          </Alert>
+        )}
+
+        {!loading && !error && results.length === 0 && (
+          <div className="rounded-xl bg-white p-10 text-center ring-1 ring-slate-200">
+            <p className="font-medium text-slate-700">Henüz açıklanmış bir sonucunuz yok</p>
+            <p className="mt-1 text-sm text-slate-500">
+              Sınav sonuçlarınız açıklandığında bu sayfada görünecek.
+            </p>
+          </div>
+        )}
+
+        {!loading && !error && results.length > 0 && (
+          <ul className="flex flex-col gap-3">
+            {results.map((result) => (
+              <li
+                key={result.id}
+                className="rounded-xl bg-white p-5 ring-1 ring-slate-200"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2 className="font-semibold text-slate-800">{result.examName}</h2>
+                    <p className="mt-0.5 text-sm text-slate-500">
+                      {result.examCode} · {formatDate(result.examDate)}
+                    </p>
+                  </div>
+                  <ResultStatusBadge status={result.status} />
+                </div>
+
+                {result.explanation && (
+                  <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                    {result.explanation}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+    </div>
+  )
+}

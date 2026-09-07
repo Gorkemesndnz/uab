@@ -27,6 +27,29 @@ Record) olarak kayıtlıdır.
 
 ## Kurulum
 
+### Hizli baslangic: `baslat.cmd`
+
+Windows'ta en pratik yol: proje kok dizinindeki **`baslat.cmd`** dosyasina
+cift tiklayin. Bu dosya sirasiyla:
+
+1. Docker'in calisip calismadigini kontrol eder,
+2. veritabanini baslatir ve **hazir olmasini bekler**,
+3. `backend/.env` dosyasinin varligini dogrular,
+4. backend ve frontend'i ayri pencerelerde acar,
+5. tarayiciyi `http://localhost:5173` adresinde acar.
+
+Kapatmak icin **`durdur.cmd`** dosyasini calistirin; ucunu birden kapatir
+(veritabanindaki veriler silinmez).
+
+Servisleri tek tek calistirmak isterseniz `backend\calistir.cmd` ve
+`frontend\calistir.cmd` dosyalari da ayni isi tek servis icin yapar.
+
+Asagidaki adimlar bu betiklerin arka planda ne yaptigini anlatir; ilk
+kurulumda `.env` dosyasini olusturmak icin **2. adimi** bir kez yapmaniz
+gerekir.
+
+---
+
 ### 1. Veritabanını ayağa kaldır
 
 Proje kök dizininde:

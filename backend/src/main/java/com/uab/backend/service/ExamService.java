@@ -123,11 +123,17 @@ public class ExamService {
         return toResponse(saved);
     }
 
+    /**
+     * Silinen kaydin bilgisi geriye donuyor cunku denetim kaydi metot bittikten
+     * sonra yaziliyor; o an kayit veritabaninda olmadigi icin adini/kodunu
+     * silmeden once yakalamak zorundayiz. Controller donen degeri kullanmiyor.
+     */
     @Audited(action = "DELETE", entityType = "Exam")
-    public UUID delete(UUID id) {
+    public ExamResponse delete(UUID id) {
         Exam exam = findExamOrThrow(id);
+        ExamResponse silinen = toResponse(exam);
         examRepository.delete(exam);
-        return id;
+        return silinen;
     }
 
     private Exam findExamOrThrow(UUID id) {

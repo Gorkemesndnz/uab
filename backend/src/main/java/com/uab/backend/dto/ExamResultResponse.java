@@ -2,9 +2,11 @@ package com.uab.backend.dto;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import com.uab.backend.audit.Auditable;
+
 import java.util.UUID;
 
-public class ExamResultResponse {
+public class ExamResultResponse implements Auditable {
 
     private UUID id;
     private UUID examId;
@@ -77,5 +79,22 @@ public class ExamResultResponse {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    /**
+     * Denetim kaydinda "kimin, hangi sinavdaki kaydi" bilgisi.
+     * TC no maskelenir: denetim tablosu kalici, kimlik numarasini acik
+     * tutmanin bir faydasi yok; ad + son iki hane zaten kimi kastettigimizi belirtir.
+     */
+    @Override
+    public String auditLabel() {
+        return candidateFullName + " (" + maskTcNo(candidateTcNo) + ") - " + examName;
+    }
+
+    private static String maskTcNo(String tcNo) {
+        if (tcNo == null || tcNo.length() < 4) {
+            return "***";
+        }
+        return "*".repeat(tcNo.length() - 2) + tcNo.substring(tcNo.length() - 2);
     }
 }

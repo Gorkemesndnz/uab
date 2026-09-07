@@ -83,7 +83,7 @@ export default function AuditLogPage() {
     <div className="min-h-full bg-slate-100">
       <AppHeader title="Yönetim Paneli" />
 
-      <main className="mx-auto max-w-5xl px-4 py-8">
+      <main className="mx-auto max-w-6xl px-4 py-8">
         <div className="mb-4">
           <h2 className="font-semibold text-slate-800">Denetim Kayıtları</h2>
           <p className="mt-1 text-sm text-slate-500">
@@ -149,11 +149,11 @@ export default function AuditLogPage() {
               <Table striped highlightOnHover verticalSpacing="sm" miw={720}>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>Tarih</Table.Th>
+                    <Table.Th w={150}>Tarih</Table.Th>
                     <Table.Th>Kullanıcı</Table.Th>
                     <Table.Th>Eylem</Table.Th>
                     <Table.Th>Kayıt Türü</Table.Th>
-                    <Table.Th>Kayıt No</Table.Th>
+                    <Table.Th w="40%">Açıklama</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -178,13 +178,10 @@ export default function AuditLogPage() {
                       <Table.Td className="text-slate-600">
                         {ENTITY_LABELS[log.entityType] ?? log.entityType}
                       </Table.Td>
-                      <Table.Td
-                        className="font-mono text-xs text-slate-400"
-                        title={log.entityId ?? ''}
-                      >
-                        {/* UUID'nin tamami satiri sisirdigi icin ilk parcasi gosteriliyor,
-                            tamami tooltip'te duruyor. */}
-                        {log.entityId ? log.entityId.split('-')[0] : '—'}
+                      {/* Hangi sinav / hangi aday bilgisi burada. Kaydin UUID'si
+                          satiri sisirmemesi icin metne tooltip olarak eklendi. */}
+                      <Table.Td className="text-slate-600" title={log.entityId ?? ''}>
+                        {log.detail || '—'}
                       </Table.Td>
                     </Table.Tr>
                   ))}

@@ -145,11 +145,16 @@ public class ExamResultService {
         return toResponse(saved);
     }
 
+    /**
+     * Bkz. ExamService.delete: silinen kaydin ozeti denetim kaydina yazilabilsin
+     * diye silmeden once cikariliyor ve geri donduruluyor.
+     */
     @Audited(action = "DELETE", entityType = "ExamResult")
-    public UUID delete(UUID id) {
+    public ExamResultResponse delete(UUID id) {
         ExamResult result = findResultOrThrow(id);
+        ExamResultResponse silinen = toResponse(result);
         examResultRepository.delete(result);
-        return id;
+        return silinen;
     }
 
     private Exam findExamOrThrow(UUID examId) {

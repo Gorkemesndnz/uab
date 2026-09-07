@@ -1,11 +1,14 @@
 package com.uab.backend.audit;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.AfterReturning;
 import org.aspectj.lang.annotation.Aspect;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -18,6 +21,9 @@ import java.util.Arrays;
 @Aspect
 @Component
 public class AuditAspect {
+
+    /** Vekil sunucu arkasinda gercek istemci IP'si bu baslikta gelir. */
+    private static final String FORWARDED_HEADER = "X-Forwarded-For";
 
     private final AuditService auditService;
 
@@ -37,9 +43,42 @@ public class AuditAspect {
                 audited.action(),
                 audited.entityType(),
                 entityId,
-                joinPoint.getSignature().toShortString() + " çağrıldı",
-                null
+                buildDetail(audited, result),
+                currentIpAddress()
         );
+    }
+
+    /**
+     * Denetim ekranında okunacak açıklama.
+     *
+     * Önceden buraya "ExamResultService.update(..) çağrıldı" yazılıyordu; bu,
+     * yöneticiye hangi sınavın ya da hangi adayın kaydının değiştiğini
+     * söylemediği için pratikte işe yaramıyordu. Artık sonuç nesnesi kendini
+     * tanıtabiliyorsa (Auditable) onun etiketi kullanılıyor.
+     */
+    private String buildDetail(Audited audited, Object result) {
+        String label = result instanceof Auditable auditable ? auditable.auditLabel() : null;
+        if (label == null || label.isBlank()) {
+            return actionVerb(audited.action()) + ": " + entityTypeLabel(audited.entityType());
+        }
+        return actionVerb(audited.action()) + ": " + label;
+    }
+
+    private String actionVerb(String action) {
+        return switch (action) {
+            case "CREATE" -> "Olusturuldu";
+            case "UPDATE" -> "Guncellendi";
+            case "DELETE" -> "Silindi";
+            default -> action;
+        };
+    }
+
+    private String entityTypeLabel(String entityType) {
+        return switch (entityType) {
+            case "Exam" -> "sinav kaydi";
+            case "ExamResult" -> "sinav sonucu";
+            default -> entityType;
+        };
     }
 
     private String getCurrentUsername() {
@@ -48,6 +87,23 @@ public class AuditAspect {
             return "SYSTEM";
         }
         return authentication.getName();
+    }
+
+    /**
+     * İsteği yapan istemcinin IP'si. Zamanlanmış görev gibi HTTP isteği
+     * olmayan bağlamlarda null döner; o durumda kayıtta IP tutulmaz.
+     */
+    private String currentIpAddress() {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
+            return null;
+        }
+        HttpServletRequest request = attributes.getRequest();
+        String forwarded = request.getHeader(FORWARDED_HEADER);
+        if (forwarded != null && !forwarded.isBlank()) {
+            // Baslik "istemci, vekil1, vekil2" seklinde zincir tutar; ilki gercek istemcidir.
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 
     private String extractEntityId(Object result, Object[] args) {

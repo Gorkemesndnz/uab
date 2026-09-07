@@ -6,6 +6,42 @@ import { fetchMyResults } from '../api/endpoints'
 import { errorMessage } from '../api/client'
 import { formatDate } from '../utils/format'
 
+/**
+ * Rozetin zaten soyledigi seyi tekrarlayan aciklamalari gizler.
+ * Ornek: durum APPROVED iken aciklama "Basarili" ise iki kez ayni bilgi
+ * gosterilmis olur; kullaniciya bir sey katmayan satiri hic basmiyoruz.
+ * Turkce karakter farki ("Basarili"/"Başarılı") ve bosluk/buyuk-kucuk
+ * harf farklari sorun cikarmasin diye sadelestirip karsilastiriyoruz.
+ */
+const REDUNDANT_EXPLANATIONS = {
+  APPROVED: ['basarili', 'gecti'],
+  REJECTED: ['basarisiz', 'kaldi'],
+  PENDING: ['degerlendiriliyor', 'beklemede'],
+}
+
+function simplify(text) {
+  return text
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[^a-z]/g, '')
+}
+
+function hasExtraExplanation(result) {
+  const raw = result.explanation
+  if (!raw || !raw.trim()) return false
+
+  const normalized = simplify(raw)
+  if (!normalized) return false
+
+  const redundant = REDUNDANT_EXPLANATIONS[result.status] ?? []
+  return !redundant.includes(normalized)
+}
+
 export default function CandidateResultsPage() {
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(true)
@@ -69,13 +105,13 @@ export default function CandidateResultsPage() {
                   <div className="min-w-0">
                     <h2 className="font-semibold text-slate-800">{result.examName}</h2>
                     <p className="mt-0.5 text-sm text-slate-500">
-                      {result.examCode} · {formatDate(result.examDate)}
+                      {formatDate(result.examDate)}
                     </p>
                   </div>
                   <ResultStatusBadge status={result.status} />
                 </div>
 
-                {result.explanation && (
+                {hasExtraExplanation(result) && (
                   <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
                     {result.explanation}
                   </p>

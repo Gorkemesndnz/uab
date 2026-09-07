@@ -1,6 +1,12 @@
 spring:
   application:
     name: backend
+  config:
+    # Yerel gelistirmede sirlar backend/.env dosyasindan okunur; o dosya
+    # .gitignore'da oldugu icin depoya girmez. "optional:" sayesinde dosya
+    # yoksa uygulama yine acilir -- uretimde sirlar gercek ortam
+    # degiskenlerinden gelir, .env dosyasi bulunmaz.
+    import: optional:file:.env[.properties]
   datasource:
     url: jdbc:postgresql://localhost:5433/examresult
     username: examresult_app

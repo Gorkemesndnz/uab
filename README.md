@@ -40,31 +40,49 @@ Bu, `uab-postgres` adında bir PostgreSQL 16 container'ı başlatır (host port
 kaydırıldı). `docker ps` ile `uab-postgres`'in `Up` durumda olduğunu
 doğrulayabilirsin.
 
-### 2. `JWT_SECRET` ortam değişkenini ayarla
+### 2. `.env` dosyasını oluştur
 
-Backend, JWT imzalama anahtarını **kaynak koduna gömmez** — ortam
-değişkeninden okur (bkz. `backend/src/main/resources/application.yaml`).
-IntelliJ'de: Run Configuration → Edit Configurations → Environment
-variables alanına ekle:
-
-```
-JWT_SECRET=<en az 32 karakter uzunluğunda rastgele/güvenli bir metin>
-```
-
-Terminalden çalıştırıyorsan:
+Backend, JWT imzalama anahtarını **kaynak koduna gömmez**. Yerel
+geliştirmede bu anahtar `backend/.env` dosyasından okunur; o dosya
+`.gitignore`'da olduğu için depoya girmez.
 
 ```bash
-JWT_SECRET="<gizli-anahtarin>" ./mvnw spring-boot:run
+cd backend
+cp .env.example .env
 ```
+
+Sonra `.env` içindeki `JWT_SECRET` değerini kendi anahtarınla değiştir.
+Rastgele bir tane üretmek için:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Bir kez yaptıktan sonra backend'i çalıştırırken her seferinde anahtar
+girmen gerekmez — `application.yaml` içindeki `spring.config.import`
+satırı `.env` dosyasını kendiliğinden okur.
 
 `JWT_EXPIRATION_MS` (opsiyonel, varsayılan `3600000` = 1 saat) token
 geçerlilik süresini milisaniye cinsinden belirler.
+
+**Üretimde `.env` dosyası bulunmaz** — import satırı `optional:` ile
+işaretli olduğu için dosya yoksa uygulama yine açılır ve değerler
+gerçek ortam değişkenlerinden okunur.
 
 ### 3. Backend'i çalıştır
 
 ```bash
 cd backend
 ./mvnw spring-boot:run
+```
+
+Proje **Java 25** ile derlenir (`pom.xml` içinde `<java.version>25</java.version>`).
+Komut satırından derlerken Maven, `JAVA_HOME` değişkeninin gösterdiği JDK'yı
+kullanır; bu değişken daha eski bir sürümü gösteriyorsa
+`release version 25 not supported` hatası alırsın. Kontrol etmek için:
+
+```bash
+java -version
 ```
 
 Backend `http://localhost:8080` üzerinde ayağa kalkar. İlk çalıştırmada

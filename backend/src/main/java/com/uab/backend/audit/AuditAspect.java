@@ -57,11 +57,22 @@ public class AuditAspect {
      * tanıtabiliyorsa (Auditable) onun etiketi kullanılıyor.
      */
     private String buildDetail(Audited audited, Object result) {
-        String label = result instanceof Auditable auditable ? auditable.auditLabel() : null;
-        if (label == null || label.isBlank()) {
-            return actionVerb(audited.action()) + ": " + entityTypeLabel(audited.entityType());
+        Auditable auditable = result instanceof Auditable a ? a : null;
+
+        String label = auditable != null ? auditable.auditLabel() : null;
+        String subject = label == null || label.isBlank()
+                ? entityTypeLabel(audited.entityType())
+                : label;
+
+        String detail = actionVerb(audited.action()) + ": " + subject;
+
+        // Hangi alanin neyden neye degistigini servis hesaplayip yaniti isaretler;
+        // aspect burada sadece hazir metni ekler, varlik tiplerini bilmek zorunda kalmaz.
+        String changes = auditable != null ? auditable.auditChanges() : null;
+        if (changes != null && !changes.isBlank()) {
+            detail = detail + " | " + changes;
         }
-        return actionVerb(audited.action()) + ": " + label;
+        return detail;
     }
 
     private String actionVerb(String action) {

@@ -163,4 +163,68 @@ class ExamResultServiceTest {
         assertThat(response.getStatus()).isEqualTo("APPROVED");
         assertThat(response.getCandidateFullName()).isEqualTo("Eski İsim");
     }
+
+    /**
+     * Denetim kaydi icin: sadece gercekten degisen alan yazilmali.
+     * Ayni aday adi tekrar gonderildiginde o alan detayda gorunmemeli.
+     */
+    @Test
+    void update_recordsOnlyChangedFieldsForAudit() {
+        ExamResult existing = new ExamResult();
+        existing.setId(UUID.randomUUID());
+        existing.setExam(exam);
+        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateFullName("Aday Bir");
+        existing.setStatus(ResultStatus.PENDING);
+
+        ExamResultRequest request = new ExamResultRequest();
+        request.setStatus("APPROVED");
+        request.setCandidateFullName("Aday Bir");
+
+        when(examResultRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+        when(examResultRepository.save(any(ExamResult.class))).thenAnswer(i -> i.getArgument(0));
+
+        ExamResultResponse response = examResultService.update(existing.getId(), request);
+
+        assertThat(response.auditChanges()).isEqualTo("Durum: Beklemede -> Basarili");
+    }
+
+    /** Hicbir alan degismediyse denetim kaydi bos degisiklik metni tasimali. */
+    @Test
+    void update_recordsNoChanges_whenNothingActuallyChanged() {
+        ExamResult existing = new ExamResult();
+        existing.setId(UUID.randomUUID());
+        existing.setExam(exam);
+        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateFullName("Aday Bir");
+        existing.setStatus(ResultStatus.PENDING);
+
+        ExamResultRequest request = new ExamResultRequest();
+        request.setStatus("PENDING");
+        request.setCandidateFullName("Aday Bir");
+
+        when(examResultRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+        when(examResultRepository.save(any(ExamResult.class))).thenAnswer(i -> i.getArgument(0));
+
+        ExamResultResponse response = examResultService.update(existing.getId(), request);
+
+        assertThat(response.auditChanges()).isEmpty();
+    }
+
+    /** Silinen kaydin son hali denetim kaydina yazilmali; kayit artik geri getirilemez. */
+    @Test
+    void delete_recordsFinalStateForAudit() {
+        ExamResult existing = new ExamResult();
+        existing.setId(UUID.randomUUID());
+        existing.setExam(exam);
+        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateFullName("Aday Bir");
+        existing.setStatus(ResultStatus.REJECTED);
+
+        when(examResultRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+
+        ExamResultResponse silinen = examResultService.delete(existing.getId());
+
+        assertThat(silinen.auditChanges()).contains("Durum: Basarisiz");
+    }
 }

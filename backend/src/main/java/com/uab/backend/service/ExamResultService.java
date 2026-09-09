@@ -1,6 +1,8 @@
 package com.uab.backend.service;
 
 import com.uab.backend.audit.Audited;
+import com.uab.backend.audit.FieldChanges;
+import com.uab.backend.audit.StatusLabels;
 import com.uab.backend.dto.ExamResultRequest;
 import com.uab.backend.dto.ExamResultResponse;
 import com.uab.backend.entity.Exam;
@@ -124,12 +126,26 @@ public class ExamResultService {
         result.setCreatedByAdminId(getCurrentAdminId());
 
         ExamResult saved = examResultRepository.save(result);
-        return toResponse(saved);
+
+        // Aday adi ve TC no zaten etikette gectigi icin burada tekrarlanmiyor;
+        // denetim satirinin ayni bilgiyi iki kere tasimasinin faydasi yok.
+        ExamResultResponse response = toResponse(saved);
+        response.setAuditChanges(FieldChanges.before()
+                .snapshot("Durum", StatusLabels.of(saved.getStatus()))
+                .snapshot("Aciklama", saved.getExplanation())
+                .describe());
+        return response;
     }
 
     @Audited(action = "UPDATE", entityType = "ExamResult")
     public ExamResultResponse update(UUID id, ExamResultRequest request) {
         ExamResult result = findResultOrThrow(id);
+
+        // Bkz. ExamService.update: eski degerler kayit degismeden once aliniyor.
+        FieldChanges changes = FieldChanges.before()
+                .field("Durum", StatusLabels.of(result.getStatus()))
+                .field("Aday adi", result.getCandidateFullName())
+                .field("Aciklama", result.getExplanation());
 
         if (request.getStatus() != null) {
             result.setStatus(ResultStatus.valueOf(request.getStatus()));
@@ -142,7 +158,14 @@ public class ExamResultService {
         }
 
         ExamResult saved = examResultRepository.save(result);
-        return toResponse(saved);
+
+        changes.after("Durum", StatusLabels.of(saved.getStatus()))
+                .after("Aday adi", saved.getCandidateFullName())
+                .after("Aciklama", saved.getExplanation());
+
+        ExamResultResponse response = toResponse(saved);
+        response.setAuditChanges(changes.describe());
+        return response;
     }
 
     /**
@@ -152,7 +175,13 @@ public class ExamResultService {
     @Audited(action = "DELETE", entityType = "ExamResult")
     public ExamResultResponse delete(UUID id) {
         ExamResult result = findResultOrThrow(id);
+
         ExamResultResponse silinen = toResponse(result);
+        silinen.setAuditChanges(FieldChanges.before()
+                .snapshot("Durum", StatusLabels.of(result.getStatus()))
+                .snapshot("Aciklama", result.getExplanation())
+                .describe());
+
         examResultRepository.delete(result);
         return silinen;
     }

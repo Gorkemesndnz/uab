@@ -1,6 +1,8 @@
 package com.uab.backend.service;
 
 import com.uab.backend.audit.Audited;
+import com.uab.backend.audit.FieldChanges;
+import com.uab.backend.audit.StatusLabels;
 import com.uab.backend.dto.ExamRequest;
 import com.uab.backend.dto.ExamResponse;
 import com.uab.backend.entity.Exam;
@@ -99,7 +101,16 @@ public class ExamService {
                 : ExamStatus.ACTIVE);
 
         Exam saved = examRepository.save(exam);
-        return toResponse(saved);
+
+        // Olusturmada karsilastirilacak eski deger yok; kaydin dogdugu haldeki
+        // alanlari yaziyoruz ki sonraki degisiklikler neyin uzerine geldi belli olsun.
+        // Sinav adi ve kodu etikette zaten gectigi icin burada tekrarlanmiyor.
+        ExamResponse response = toResponse(saved);
+        response.setAuditChanges(FieldChanges.before()
+                .snapshot("Sinav tarihi", saved.getExamDate())
+                .snapshot("Durum", StatusLabels.of(saved.getStatus()))
+                .describe());
+        return response;
     }
 
     @Audited(action = "UPDATE", entityType = "Exam")
@@ -112,6 +123,15 @@ public class ExamService {
                     throw new DuplicateResourceException("Bu sınav kodu zaten kayıtlı: " + request.getExamCode());
                 });
 
+        // Alanlarin eski hali degistirilmeden once yakalaniyor; denetim kaydini
+        // yazan aspect metot bittikten sonra devreye girdigi icin o ana kadar
+        // eski degerler kaybolmus oluyor.
+        FieldChanges changes = FieldChanges.before()
+                .field("Sinav adi", exam.getExamName())
+                .field("Sinav kodu", exam.getExamCode())
+                .field("Sinav tarihi", exam.getExamDate())
+                .field("Durum", StatusLabels.of(exam.getStatus()));
+
         exam.setExamName(request.getExamName());
         exam.setExamCode(request.getExamCode());
         exam.setExamDate(request.getExamDate());
@@ -120,7 +140,15 @@ public class ExamService {
         }
 
         Exam saved = examRepository.save(exam);
-        return toResponse(saved);
+
+        changes.after("Sinav adi", saved.getExamName())
+                .after("Sinav kodu", saved.getExamCode())
+                .after("Sinav tarihi", saved.getExamDate())
+                .after("Durum", StatusLabels.of(saved.getStatus()));
+
+        ExamResponse response = toResponse(saved);
+        response.setAuditChanges(changes.describe());
+        return response;
     }
 
     /**
@@ -131,7 +159,15 @@ public class ExamService {
     @Audited(action = "DELETE", entityType = "Exam")
     public ExamResponse delete(UUID id) {
         Exam exam = findExamOrThrow(id);
+
         ExamResponse silinen = toResponse(exam);
+        // Kayit gittikten sonra geriye sadece denetim satiri kaliyor; son hali
+        // oraya yazilmazsa neyin silindigi hicbir yerden geri getirilemez.
+        silinen.setAuditChanges(FieldChanges.before()
+                .snapshot("Sinav tarihi", exam.getExamDate())
+                .snapshot("Durum", StatusLabels.of(exam.getStatus()))
+                .describe());
+
         examRepository.delete(exam);
         return silinen;
     }

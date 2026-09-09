@@ -5,7 +5,6 @@ import ProtectedRoute from './components/ProtectedRoute'
 import LoginPage from './pages/LoginPage'
 import CandidateResultsPage from './pages/CandidateResultsPage'
 import AdminDashboardPage from './pages/AdminDashboardPage'
-import AuditLogPage from './pages/AuditLogPage'
 
 /** Kök adres: oturum durumuna ve role göre doğru sayfaya yönlendirir. */
 function HomeRedirect() {
@@ -33,14 +32,6 @@ export default function App() {
             element={
               <ProtectedRoute requireAdmin>
                 <AdminDashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/denetim"
-            element={
-              <ProtectedRoute requireAdmin>
-                <AuditLogPage />
               </ProtectedRoute>
             }
           />

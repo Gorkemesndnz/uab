@@ -12,7 +12,8 @@ export function formatDate(value) {
 
 /**
  * Backend LocalDateTime'ı "2026-09-07T21:00:02.643726" biçiminde döner.
- * Denetim kayıtlarında saat de önemli olduğu için ayrı bir biçimleyici.
+ * formatDate'ten farkı saati de göstermesi; sadece günün yetmediği
+ * yerler için ayrı bir biçimleyici.
  */
 export function formatDateTime(value) {
   if (!value) return '—'

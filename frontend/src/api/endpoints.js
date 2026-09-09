@@ -76,13 +76,3 @@ export function importExamResults(file) {
     })
     .then((r) => r.data)
 }
-
-// --- Admin: denetim kayıtları (salt okunur) ---
-
-/**
- * Denetim kayıtları. Kim, ne zaman, hangi kaydı değiştirmiş.
- * Filtreler: actorUsername, action, entityType, from, to (ISO tarih-saat).
- */
-export function fetchAuditLogs(params = {}) {
-  return api.get('/api/admin/audit-logs', { params: cleanParams(params) }).then((r) => r.data)
-}

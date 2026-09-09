@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <!--
+        Testlerde denetim satirlari dosyaya yazilmaz. Aksi halde her test
+        kosusu proje icindeki logs/audit.log dosyasina sahte kayitlar
+        biriktiriyor ve gercek denetim izini kirletiyordu.
+        AUDIT kanali burada bilincli olarak bos birakiliyor (appender yok).
+    -->
+    <logger name="AUDIT" level="OFF" additivity="false"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+</configuration>

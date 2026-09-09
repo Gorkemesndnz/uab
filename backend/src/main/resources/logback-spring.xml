@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <!--
+        Spring Boot'un kendi varsayilan ayarlari (konsol bicimi, renkler,
+        seviye tanimlari). Bunu almazsak konsol ciktisi tamamen degisir.
+    -->
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <!-- Log dosyalarinin yeri; ortam degiskeniyle ezilebilir. -->
+    <property name="LOG_DIR" value="${LOG_DIR:-logs}"/>
+
+    <!--
+        Denetim kaydi dosyasi. Uygulamanin genel logundan ayri tutuluyor:
+        denetim izi kalici olmali ve uygulama gurultusu arasinda kaybolmamali.
+    -->
+    <appender name="AUDIT_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/audit.log</file>
+        <!-- Turkce karakterler icin; olmazsa Windows'ta cp1254 ile bozulur. -->
+        <encoder>
+            <charset>UTF-8</charset>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} | %msg%n</pattern>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/audit.%d{yyyy-MM-dd}.log.gz</fileNamePattern>
+            <!--
+                Denetim izi 1 yil saklanir. Boyut siniri da var ki disk
+                dolarsa uygulama calismaz hale gelmesin.
+            -->
+            <maxHistory>365</maxHistory>
+            <totalSizeCap>1GB</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <!--
+        additivity=false: denetim satirlari sadece kendi dosyasina yazilir,
+        ayrica konsola/genel loga tekrar dusmez.
+    -->
+    <logger name="AUDIT" level="INFO" additivity="false">
+        <appender-ref ref="AUDIT_FILE"/>
+    </logger>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+</configuration>

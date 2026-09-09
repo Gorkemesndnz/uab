@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Button, Loader } from '@mantine/core'
 import AppHeader from '../components/AppHeader'
 import ResultStatusBadge from '../components/ResultStatusBadge'
@@ -47,23 +47,39 @@ export default function CandidateResultsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  const load = useCallback(async ({ initial = false } = {}) => {
-    if (!initial) setLoading(true)
-    setError(null)
-    try {
-      setResults(await fetchMyResults())
-    } catch (err) {
-      setError(errorMessage(err, 'Sonuçlar yüklenemedi'))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  // "Tekrar dene" butonu icin sayac: her artisinda asagidaki effect yeniden
+  // calisir. Yuklemeyi effect disinda bir fonksiyona tasiyip oradan cagirmak
+  // yerine bunu tercih ettik; veri cekmenin tek bir yeri olsun istiyoruz.
+  const [reloadKey, setReloadKey] = useState(0)
 
-  // Sayfa açılışında veriyi bir kez çek. `loading` zaten true başladığı
-  // için ilk yüklemede tekrar true'ya çekmiyoruz.
+  // Yukleniyor durumunu effect icinde degil, butona basildigi anda
+  // baslatiyoruz: ekranin degismesine sebep olan olay bu.
+  const retry = () => {
+    setLoading(true)
+    setError(null)
+    setReloadKey((k) => k + 1)
+  }
+
   useEffect(() => {
-    load({ initial: true })
-  }, [load])
+    // Istek donmeden kullanici sayfadan cikarsa sokulmus bilesene state
+    // yazmayalim: effect temizlenirken bu bayrak dusuyor.
+    let active = true
+
+    fetchMyResults()
+      .then((data) => {
+        if (active) setResults(data)
+      })
+      .catch((err) => {
+        if (active) setError(errorMessage(err, 'Sonuçlar yüklenemedi'))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [reloadKey])
 
   return (
     <div className="min-h-full bg-slate-100">
@@ -79,7 +95,7 @@ export default function CandidateResultsPage() {
         {!loading && error && (
           <Alert color="red" variant="light" radius="md" title="Sonuçlar yüklenemedi">
             <p>{error}</p>
-            <Button variant="light" color="red" size="xs" className="mt-3" onClick={() => load()}>
+            <Button variant="light" color="red" size="xs" className="mt-3" onClick={retry}>
               Tekrar dene
             </Button>
           </Alert>

@@ -1,5 +1,6 @@
 package com.uab.backend.service;
 
+import com.uab.backend.crypto.TcNoProtector;
 import com.uab.backend.dto.ExamResultRequest;
 import com.uab.backend.dto.ExamResultResponse;
 import com.uab.backend.entity.Exam;
@@ -15,13 +16,13 @@ import com.uab.backend.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +36,11 @@ import static org.mockito.Mockito.*;
  * ExamResultService birim testleri. Servis, giriş yapan admin'in TC no'sunu
  * SecurityContextHolder'dan okuduğu için, admin gerektiren testlerde
  * SecurityContextHolder önce elle dolduruluyor (gerçek bir HTTP isteği yok).
+ *
+ * TcNoProtector bilinçli olarak mock DEĞİL, gerçek nesne: TC artık parmak
+ * izine çevrilerek aranıyor ve şifrelenerek saklanıyor. Mock'lasaydık
+ * "aranan parmak izi ile kaydedilen parmak izi aynı mı" sorusu testin
+ * dışında kalırdı -- oysa aramanın çalışması tam olarak buna bağlı.
  */
 @ExtendWith(MockitoExtension.class)
 class ExamResultServiceTest {
@@ -48,7 +54,11 @@ class ExamResultServiceTest {
     @Mock
     private UserRepository userRepository;
 
-    @InjectMocks
+    // Testte sabit anahtar: parmak izleri tekrarlanabilir olsun.
+    private final TcNoProtector tcNoProtector = new TcNoProtector(
+            Base64.getEncoder().encodeToString("test-tc-arama-anahtari-32-bayt!!".getBytes()),
+            Base64.getEncoder().encodeToString("test-tc-sifreleme-anahtari-32b!!".getBytes()));
+
     private ExamResultService examResultService;
 
     private Exam exam;
@@ -56,6 +66,9 @@ class ExamResultServiceTest {
 
     @BeforeEach
     void setUp() {
+        examResultService = new ExamResultService(
+                examResultRepository, examRepository, userRepository, tcNoProtector);
+
         exam = new Exam();
         exam.setId(UUID.randomUUID());
         exam.setExamName("ALES 2026");
@@ -64,7 +77,7 @@ class ExamResultServiceTest {
 
         admin = new User();
         admin.setId(UUID.randomUUID());
-        admin.setTcNo("11111111111");
+        admin.setTcHash(tcNoProtector.searchHash("11111111111"));
         admin.setRole(Role.ADMIN);
 
         SecurityContextHolder.getContext().setAuthentication(
@@ -80,9 +93,11 @@ class ExamResultServiceTest {
         request.setStatus("APPROVED");
 
         when(examRepository.findById(exam.getId())).thenReturn(Optional.of(exam));
-        when(examResultRepository.findByExamIdAndCandidateTcNo(exam.getId(), "12345678901"))
+        when(examResultRepository.findByExamIdAndCandidateTcHash(
+                exam.getId(), tcNoProtector.searchHash("12345678901")))
                 .thenReturn(Optional.empty());
-        when(userRepository.findByTcNo("11111111111")).thenReturn(Optional.of(admin));
+        when(userRepository.findByTcHash(tcNoProtector.searchHash("11111111111")))
+                .thenReturn(Optional.of(admin));
         when(examResultRepository.save(any(ExamResult.class))).thenAnswer(invocation -> {
             ExamResult saved = invocation.getArgument(0);
             saved.setId(UUID.randomUUID());
@@ -91,7 +106,8 @@ class ExamResultServiceTest {
 
         ExamResultResponse response = examResultService.create(request);
 
-        assertThat(response.getCandidateTcNo()).isEqualTo("12345678901");
+        // TC listede maskeli döner; tamamını görmek ayrı bir uç ve denetim kaydı işi.
+        assertThat(response.getCandidateTcNo()).isEqualTo("*********01");
         assertThat(response.getStatus()).isEqualTo("APPROVED");
         verify(examResultRepository).save(any(ExamResult.class));
     }
@@ -107,12 +123,15 @@ class ExamResultServiceTest {
         existing.setId(UUID.randomUUID());
 
         when(examRepository.findById(exam.getId())).thenReturn(Optional.of(exam));
-        when(examResultRepository.findByExamIdAndCandidateTcNo(exam.getId(), "12345678901"))
+        when(examResultRepository.findByExamIdAndCandidateTcHash(
+                exam.getId(), tcNoProtector.searchHash("12345678901")))
                 .thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> examResultService.create(request))
                 .isInstanceOf(DuplicateResourceException.class)
-                .hasMessageContaining("12345678901");
+                // Hata metni log'a ve ekrana düşüyor; TC'nin tamamı geçmemeli.
+                .hasMessageContaining("*********01")
+                .hasMessageNotContaining("12345678901");
 
         verify(examResultRepository, never()).save(any());
     }
@@ -147,7 +166,7 @@ class ExamResultServiceTest {
         ExamResult existing = new ExamResult();
         existing.setId(UUID.randomUUID());
         existing.setExam(exam);
-        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateTcCipher(tcNoProtector.encrypt("12345678901"));
         existing.setCandidateFullName("Eski İsim");
         existing.setStatus(ResultStatus.PENDING);
 
@@ -173,7 +192,7 @@ class ExamResultServiceTest {
         ExamResult existing = new ExamResult();
         existing.setId(UUID.randomUUID());
         existing.setExam(exam);
-        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateTcCipher(tcNoProtector.encrypt("12345678901"));
         existing.setCandidateFullName("Aday Bir");
         existing.setStatus(ResultStatus.PENDING);
 
@@ -195,7 +214,7 @@ class ExamResultServiceTest {
         ExamResult existing = new ExamResult();
         existing.setId(UUID.randomUUID());
         existing.setExam(exam);
-        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateTcCipher(tcNoProtector.encrypt("12345678901"));
         existing.setCandidateFullName("Aday Bir");
         existing.setStatus(ResultStatus.PENDING);
 
@@ -217,7 +236,7 @@ class ExamResultServiceTest {
         ExamResult existing = new ExamResult();
         existing.setId(UUID.randomUUID());
         existing.setExam(exam);
-        existing.setCandidateTcNo("12345678901");
+        existing.setCandidateTcCipher(tcNoProtector.encrypt("12345678901"));
         existing.setCandidateFullName("Aday Bir");
         existing.setStatus(ResultStatus.REJECTED);
 

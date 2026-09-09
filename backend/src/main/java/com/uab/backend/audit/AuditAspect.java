@@ -93,6 +93,7 @@ public class AuditAspect {
             case "UPDATE" -> "Guncellendi";
             case "DELETE" -> "Silindi";
             case "IMPORT" -> "Ice aktarildi";
+            case "VIEW_TC" -> "TC goruntulendi";
             default -> action;
         };
     }

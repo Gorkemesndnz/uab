@@ -4,6 +4,7 @@ import com.uab.backend.dto.ExamResultRequest;
 import com.uab.backend.dto.ExamResultResponse;
 import com.uab.backend.dto.ExcelImportResponse;
 import com.uab.backend.dto.PagedResponse;
+import com.uab.backend.dto.TcNoRevealResponse;
 import com.uab.backend.service.ExamResultService;
 import com.uab.backend.service.ExcelImportService;
 import jakarta.validation.Valid;
@@ -45,6 +46,17 @@ public class ExamResultController {
     @GetMapping("/{id}")
     public ExamResultResponse getById(@PathVariable UUID id) {
         return examResultService.getById(id);
+    }
+
+    /**
+     * Bir kaydin acik TC kimlik numarasi.
+     *
+     * Liste ucu TC'yi maskeli donduruyor; tamamini gormek icin bu uc
+     * cagrilir ve cagri denetim kaydina duser (bkz. ExamResultService).
+     */
+    @GetMapping("/{id}/tc-no")
+    public TcNoRevealResponse revealTcNo(@PathVariable UUID id) {
+        return examResultService.revealTcNo(id);
     }
 
     @PostMapping

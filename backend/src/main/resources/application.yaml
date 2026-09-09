@@ -32,6 +32,20 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+  crypto:
+    # TC kimlik numarasi korumasinin anahtarlari. Ikisi de Base64, ikisi de
+    # zorunlu: tanimli degilse uygulama acilista hata verir. Sessizce zayif
+    # bir varsayilana dusmek, korumanin hic olmamasindan daha kotu olurdu.
+    #
+    # tc-search-key  -> HMAC ile aranabilir parmak izi uretir (en az 32 bayt)
+    # tc-cipher-key  -> AES-256 ile gosterim icin sifreler (tam 32 bayt)
+    #
+    # Ayri anahtarlar: birinin sizmasi digerini de acmasin.
+    #
+    # DIKKAT: bu anahtarlar degisirse mevcut kayitlar okunamaz hale gelir --
+    # parmak izleri tutmaz (giris calismaz) ve sifreli TC'ler cozulemez.
+    tc-search-key: ${TC_SEARCH_KEY}
+    tc-cipher-key: ${TC_CIPHER_KEY}
   cors:
     # Frontend'in adresi. Birden fazlaysa virgulle ayrilir.
     # Uretimde CORS_ALLOWED_ORIGINS ortam degiskeni ile ezilir.

@@ -22,8 +22,13 @@ public class User {
             @Column(name="password_hash", nullable=false, length = 255)
             private String passwordHash;
 
-            @Column(name="tc_no", nullable=false, unique=true,length=11)
-            private String tcNo;
+            /** HMAC-SHA256(TC): aranabilir, geri cevrilemez. Girislerde bu kullanilir. */
+            @Column(name="tc_hash", length=64)
+            private String tcHash;
+
+            /** AES-256-GCM(TC): gosterim gerektiginde cozulur. */
+            @Column(name="tc_cipher", length=255)
+            private String tcCipher;
             @Enumerated(EnumType.STRING)
             @Column(nullable=false, length = 20)
             private Role role;
@@ -71,12 +76,20 @@ public class User {
         this.passwordHash = passwordHash;
     }
 
-    public String getTcNo() {
-        return tcNo;
+    public String getTcHash() {
+        return tcHash;
     }
 
-    public void setTcNo(String tcNo) {
-        this.tcNo = tcNo;
+    public void setTcHash(String tcHash) {
+        this.tcHash = tcHash;
+    }
+
+    public String getTcCipher() {
+        return tcCipher;
+    }
+
+    public void setTcCipher(String tcCipher) {
+        this.tcCipher = tcCipher;
     }
 
     public Role getRole() {

@@ -7,6 +7,7 @@ import ExamResultFormModal from '../components/ExamResultFormModal'
 import ExcelImportModal from '../components/ExcelImportModal'
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal'
 import TablePagination from '../components/TablePagination'
+import TcNoCell from '../components/TcNoCell'
 import { deleteExam, deleteExamResult, fetchExamResults, fetchExams } from '../api/endpoints'
 import { errorMessage } from '../api/client'
 import { formatDate } from '../utils/format'
@@ -224,11 +225,15 @@ export default function AdminDashboardPage() {
                 </h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <TextInput
-                    placeholder="TC no, ad veya sınav ara"
+                    placeholder="Ad, sınav veya tam TC no ara"
+                    // TC artik veritabaninda parmak izi olarak duruyor ve parmak
+                    // izinin parcasi aranamiyor; bu yuzden TC ile arama 11 hanenin
+                    // tamamini ister. Ad ve sinav adinda kismi arama eskisi gibi.
+                    description="Ad ve sınavda parça arama yapılır; TC ile aramak için 11 hanenin tamamı girilmeli."
                     value={search}
                     onChange={(e) => setSearch(e.currentTarget.value)}
                     size="sm"
-                    className="w-full sm:w-64"
+                    className="w-full sm:w-72"
                   />
                   <Button variant="default" size="sm" onClick={() => setImportOpen(true)}>
                     Excel Yükle
@@ -267,7 +272,13 @@ export default function AdminDashboardPage() {
                         <Table.Td className="font-medium text-slate-800">
                           {result.candidateFullName}
                         </Table.Td>
-                        <Table.Td className="text-slate-600">{result.candidateTcNo}</Table.Td>
+                        <Table.Td>
+                          <TcNoCell
+                            resultId={result.id}
+                            maskedTcNo={result.candidateTcNo}
+                            candidateFullName={result.candidateFullName}
+                          />
+                        </Table.Td>
                         <Table.Td className="text-slate-600">{result.examName}</Table.Td>
                         <Table.Td>
                           <ResultStatusBadge status={result.status} size="sm" />

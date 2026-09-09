@@ -1,6 +1,7 @@
 package com.uab.backend.service;
 
 import com.uab.backend.audit.Audited;
+import com.uab.backend.crypto.TcNoProtector;
 import com.uab.backend.dto.ExamResultRequest;
 import com.uab.backend.dto.ExcelImportResponse;
 import com.uab.backend.dto.ExcelImportRowError;
@@ -59,16 +60,19 @@ public class ExcelImportService {
     private final ExamResultService examResultService;
     private final ExamRepository examRepository;
     private final ExamResultRepository examResultRepository;
+    private final TcNoProtector tcNoProtector;
     private final Validator validator;
 
     public ExcelImportService(ExamResultService examResultService,
                               ExamRepository examRepository,
                               ExamResultRepository examResultRepository,
-                              Validator validator) {
+                              Validator validator,
+                              TcNoProtector tcNoProtector) {
         this.examResultService = examResultService;
         this.examRepository = examRepository;
         this.examResultRepository = examResultRepository;
         this.validator = validator;
+        this.tcNoProtector = tcNoProtector;
     }
 
     @Audited(action = "IMPORT", entityType = "ExamResult")
@@ -160,11 +164,13 @@ public class ExcelImportService {
             }
         }
 
-        // Mukerrer kontrolu icin ilgili sinavlarin mevcut TC no'larini TEK sorguda cek.
+        // Mukerrer kontrolu icin ilgili sinavlarin mevcut TC parmak izlerini TEK sorguda cek.
+        // Veritabaninda acik TC durmadigi icin karsilastirma parmak izi uzerinden yapiliyor;
+        // ayni TC hep ayni parmak izini verdiginden mukerrer yakalama aynen calisiyor.
         Set<UUID> examIds = examsByCode.values().stream().map(Exam::getId).collect(Collectors.toSet());
         Set<String> existingKeys = new HashSet<>();
         if (!examIds.isEmpty()) {
-            for (Object[] pair : examResultRepository.findExamIdAndTcNoByExamIdIn(examIds)) {
+            for (Object[] pair : examResultRepository.findExamIdAndTcHashByExamIdIn(examIds)) {
                 existingKeys.add(pair[0] + "|" + pair[1]);
             }
         }
@@ -196,10 +202,12 @@ public class ExcelImportService {
                             + " - Sinavlar sekmesindeki kodla birebir ayni olmali.");
                 }
 
-                String key = exam.getId() + "|" + tcNo;
+                String key = exam.getId() + "|" + tcNoProtector.searchHash(tcNo);
                 if (existingKeys.contains(key)) {
+                    // Hata mesaji kullaniciya ve log'a gidiyor; TC'yi maskeli yaziyoruz.
                     throw new ExcelImportException(
-                            "Bu sinav icin bu TC no'ya ait sonuc zaten kayitli: " + tcNo);
+                            "Bu sinav icin bu TC no'ya ait sonuc zaten kayitli: "
+                                    + TcNoProtector.mask(tcNo));
                 }
 
                 ExamResultRequest request = new ExamResultRequest();

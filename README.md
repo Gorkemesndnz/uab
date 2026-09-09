@@ -74,12 +74,43 @@ cd backend
 cp .env.example .env
 ```
 
-Sonra `.env` içindeki `JWT_SECRET` değerini kendi anahtarınla değiştir.
-Rastgele bir tane üretmek için:
+Sonra `.env` içindeki üç anahtarı da kendi değerlerinle değiştir:
+
+- `JWT_SECRET` — token imzalama anahtarı
+- `TC_SEARCH_KEY` — TC arama parmak izi anahtarı
+- `TC_CIPHER_KEY` — TC şifreleme anahtarı
+
+`JWT_SECRET` için rastgele bir değer üretmek için:
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
+
+TC anahtarları Base64 ve 32 baytlık olmalı; her biri için ayrı ayrı:
+
+```bash
+python -c "import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+```
+
+### TC kimlik numarası koruması
+
+TC veritabanında **açık tutulmaz**. İki sütuna ayrılır: aranabilir bir
+parmak izi (HMAC-SHA256) ve gösterim için geri çözülebilen şifreli hali
+(AES-256-GCM). Şifre gibi BCrypt kullanılamıyor, çünkü BCrypt her çağrıda
+farklı sonuç verir ve aranamaz — oysa giriş yapan aday kendi kaydını
+TC ile buluyor.
+
+Bunun günlük kullanımdaki iki görünür sonucu var:
+
+- **TC ile arama tam 11 hane ister.** Parmak izi TC'nin tamamından
+  üretildiği için parçası aranamaz; bu matematiksel bir sınır. Ad ve
+  sınav adında parça arama eskisi gibi çalışır.
+- **Listede TC maskeli görünür** (`*********01`). Tamamını görmek ayrı
+  bir işlem ve o işlem denetim kaydına düşer.
+
+**Anahtarlar kaybolursa veriler okunamaz hale gelir**: parmak izleri
+tutmaz (kimse giriş yapamaz) ve kayıtlı TC'ler çözülemez. Üretimde bu
+iki anahtarı yedekleyin ve değiştirmeyin.
 
 Bir kez yaptıktan sonra backend'i çalıştırırken her seferinde anahtar
 girmen gerekmez — `application.yaml` içindeki `spring.config.import`

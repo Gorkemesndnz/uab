@@ -40,6 +40,11 @@ class ValidationBehaviorIntegrationTest {
     static void props(DynamicPropertyRegistry registry) {
         registry.add("app.jwt.secret", () -> "test-ortami-icin-en-az-32-karakter-uzunlugunda-gizli-anahtar");
         registry.add("app.jwt.expiration-ms", () -> "3600000");
+
+        // TC koruma anahtarlari da zorunlu; tanimli olmazsa uygulama acilmaz.
+        // Testte sabit deger kullaniyoruz ki parmak izleri tekrarlanabilir olsun.
+        registry.add("app.crypto.tc-search-key", () -> "dGVzdC10Yy1hcmFtYS1hbmFodGFyaS0zMi1iYXl0ISE=");
+        registry.add("app.crypto.tc-cipher-key", () -> "dGVzdC10Yy1zaWZyZWxlbWUtYW5haHRhcmktMzJiISE=");
     }
 
     @Autowired

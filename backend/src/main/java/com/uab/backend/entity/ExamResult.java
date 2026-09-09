@@ -9,7 +9,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "exam_results",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"exam_id", "candidate_tc_no"}))
+        uniqueConstraints = @UniqueConstraint(columnNames = {"exam_id", "candidate_tc_hash"}))
 public class ExamResult {
 
     @Id
@@ -20,8 +20,13 @@ public class ExamResult {
     @JoinColumn(name = "exam_id", nullable = false)
     private Exam exam;
 
-    @Column(name = "candidate_tc_no", nullable = false, length = 11)
-    private String candidateTcNo;
+    /** HMAC-SHA256(TC): aranabilir. Aday kendi sonuclarini bununla buluyor. */
+    @Column(name = "candidate_tc_hash", length = 64)
+    private String candidateTcHash;
+
+    /** AES-256-GCM(TC): admin gormek istediginde cozulur. */
+    @Column(name = "candidate_tc_cipher", length = 255)
+    private String candidateTcCipher;
 
     @Column(name = "candidate_full_name", nullable = false, length = 200)
     private String candidateFullName;
@@ -60,12 +65,20 @@ public class ExamResult {
         this.exam = exam;
     }
 
-    public String getCandidateTcNo() {
-        return candidateTcNo;
+    public String getCandidateTcHash() {
+        return candidateTcHash;
     }
 
-    public void setCandidateTcNo(String candidateTcNo) {
-        this.candidateTcNo = candidateTcNo;
+    public void setCandidateTcHash(String candidateTcHash) {
+        this.candidateTcHash = candidateTcHash;
+    }
+
+    public String getCandidateTcCipher() {
+        return candidateTcCipher;
+    }
+
+    public void setCandidateTcCipher(String candidateTcCipher) {
+        this.candidateTcCipher = candidateTcCipher;
     }
 
     public String getCandidateFullName() {

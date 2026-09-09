@@ -66,6 +66,17 @@ export function deleteExamResult(id) {
   return api.delete(`/api/admin/exam-results/${id}`)
 }
 
+/**
+ * Bir kaydın açık TC kimlik numarası.
+ *
+ * Liste ucu TC'yi maskeli döndürür (*********01); tamamı ayrı bir istek
+ * gerektirir ve bu istek sunucuda denetim kaydına düşer. Bu yüzden ancak
+ * gerektiğinde çağrılır, listeyle birlikte peşinen çekilmez.
+ */
+export function revealExamResultTcNo(id) {
+  return api.get(`/api/admin/exam-results/${id}/tc-no`).then((r) => r.data)
+}
+
 /** Excel ile toplu sonuç yükleme. Backend alan adı olarak "file" bekler. */
 export function importExamResults(file) {
   const formData = new FormData()

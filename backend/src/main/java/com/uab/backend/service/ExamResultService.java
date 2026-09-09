@@ -1,10 +1,12 @@
 package com.uab.backend.service;
 
 import com.uab.backend.audit.Audited;
+import com.uab.backend.crypto.TcNoProtector;
 import com.uab.backend.audit.FieldChanges;
 import com.uab.backend.audit.StatusLabels;
 import com.uab.backend.dto.ExamResultRequest;
 import com.uab.backend.dto.ExamResultResponse;
+import com.uab.backend.dto.TcNoRevealResponse;
 import com.uab.backend.entity.Exam;
 import com.uab.backend.entity.ExamResult;
 import com.uab.backend.entity.ResultStatus;
@@ -31,23 +33,30 @@ public class ExamResultService {
     private final ExamResultRepository examResultRepository;
     private final ExamRepository examRepository;
     private final UserRepository userRepository;
+    private final TcNoProtector tcNoProtector;
 
     public ExamResultService(ExamResultRepository examResultRepository, ExamRepository examRepository,
-                              UserRepository userRepository) {
+                              UserRepository userRepository, TcNoProtector tcNoProtector) {
         this.examResultRepository = examResultRepository;
         this.examRepository = examRepository;
         this.userRepository = userRepository;
+        this.tcNoProtector = tcNoProtector;
     }
 
     private static final int MAX_PAGE_SIZE = 200;
     private static final int DEFAULT_PAGE_SIZE = 20;
 
     private static final List<String> SORTABLE_FIELDS =
-            List.of("createdAt", "candidateFullName", "candidateTcNo", "status");
+            List.of("createdAt", "candidateFullName", "status");
 
     /**
      * Filtreli ve sayfali sonuc listesi.
-     * search; aday adi, TC no ve sinav adinda birlikte aranir.
+     *
+     * Arama metni aday adi ve sinav adinda kismi olarak aranir. TC icin
+     * kismi arama mumkun degil: veritabaninda TC'nin kendisi degil HMAC
+     * parmak izi duruyor ve parmak izinin parcasi aranamaz. Bu yuzden
+     * arama metni 11 haneli bir sayiysa onu TC kabul edip parmak izini
+     * hesapliyoruz ve tam eslesme ariyoruz.
      */
     public PagedResponse<ExamResultResponse> search(String search, String status, UUID examId,
                                                     int page, int size, String sort, String direction) {
@@ -55,8 +64,9 @@ public class ExamResultService {
         ResultStatus statusFilter = parseStatus(status);
         Pageable pageable = buildPageable(page, size, sort, direction);
 
+        String searchText = blankToNull(search);
         Page<ExamResult> result = examResultRepository.search(
-                blankToNull(search), statusFilter, examId, pageable);
+                searchText, tcSearchHash(searchText), statusFilter, examId, pageable);
 
         return PagedResponse.from(result, this::toResponse);
     }
@@ -93,7 +103,7 @@ public class ExamResultService {
     }
 
     public List<ExamResultResponse> getByCandidateTcNo(String tcNo) {
-        return examResultRepository.findByCandidateTcNo(tcNo).stream()
+        return examResultRepository.findByCandidateTcHash(tcNoProtector.searchHash(tcNo)).stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -109,15 +119,21 @@ public class ExamResultService {
     public ExamResultResponse create(ExamResultRequest request) {
         Exam exam = findExamOrThrow(request.getExamId());
 
-        examResultRepository.findByExamIdAndCandidateTcNo(request.getExamId(), request.getCandidateTcNo())
+        String tcHash = tcNoProtector.searchHash(request.getCandidateTcNo());
+
+        examResultRepository.findByExamIdAndCandidateTcHash(request.getExamId(), tcHash)
                 .ifPresent(existing -> {
+                    // Mesajda TC'nin tamami gecmiyor: hata metinleri log'a ve
+                    // ekrana dusuyor, kisisel veriyi oralara tasimayalim.
                     throw new DuplicateResourceException(
-                            "Bu sınav için bu TC no'ya ait sonuç zaten kayıtlı: " + request.getCandidateTcNo());
+                            "Bu sınav için bu TC no'ya ait sonuç zaten kayıtlı: "
+                                    + TcNoProtector.mask(request.getCandidateTcNo()));
                 });
 
         ExamResult result = new ExamResult();
         result.setExam(exam);
-        result.setCandidateTcNo(request.getCandidateTcNo());
+        result.setCandidateTcHash(tcHash);
+        result.setCandidateTcCipher(tcNoProtector.encrypt(request.getCandidateTcNo()));
         result.setCandidateFullName(request.getCandidateFullName());
         result.setStatus(request.getStatus() != null
                 ? ResultStatus.valueOf(request.getStatus())
@@ -154,7 +170,8 @@ public class ExamResultService {
                                       String status, String explanation, UUID adminId) {
         ExamResult result = new ExamResult();
         result.setExam(exam);
-        result.setCandidateTcNo(candidateTcNo);
+        result.setCandidateTcHash(tcNoProtector.searchHash(candidateTcNo));
+        result.setCandidateTcCipher(tcNoProtector.encrypt(candidateTcNo));
         result.setCandidateFullName(candidateFullName);
         result.setStatus(status != null ? ResultStatus.valueOf(status) : ResultStatus.PENDING);
         result.setExplanation(explanation);
@@ -230,9 +247,40 @@ public class ExamResultService {
         // JWT'de sadece TC no (subject) taşınıyor; gerçek admin UUID'si SecurityContext'teki
         // kullanıcı adından (TC no) UserRepository ile geri çekiliyor.
         String tcNo = SecurityContextHolder.getContext().getAuthentication().getName();
-        return userRepository.findByTcNo(tcNo)
-                .orElseThrow(() -> new ResourceNotFoundException("Giriş yapan admin bulunamadı: " + tcNo))
+        return userRepository.findByTcHash(tcNoProtector.searchHash(tcNo))
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Giriş yapan admin bulunamadı: " + TcNoProtector.mask(tcNo)))
                 .getId();
+    }
+
+    /**
+     * Bir kaydin acik TC kimlik numarasini dondurur.
+     *
+     * Ayri bir uc olmasinin sebebi: TC listede maskeli gorunuyor. Tamamini
+     * gormek bilincli bir istek olmali ve iz birakmali. @Audited sayesinde
+     * bu cagri denetim kaydina duser: kim, ne zaman, hangi adayin numarasina
+     * bakti sorusu sonradan cevaplanabilir.
+     */
+    @Audited(action = "VIEW_TC", entityType = "ExamResult")
+    public TcNoRevealResponse revealTcNo(UUID id) {
+        ExamResult result = examResultRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Sonuç bulunamadı: " + id));
+
+        return new TcNoRevealResponse(
+                result.getId(),
+                tcNoProtector.decrypt(result.getCandidateTcCipher()),
+                result.getCandidateFullName());
+    }
+
+    /**
+     * Arama metni 11 haneli bir sayiysa TC kabul edilip parmak izi uretilir;
+     * degilse null doner ve sorgu TC kosulunu hic uygulamaz.
+     */
+    private String tcSearchHash(String search) {
+        if (search == null || search.length() != 11 || !search.chars().allMatch(Character::isDigit)) {
+            return null;
+        }
+        return tcNoProtector.searchHash(search);
     }
 
     private ExamResultResponse toResponse(ExamResult result) {
@@ -242,7 +290,9 @@ public class ExamResultService {
                 result.getExam().getExamName(),
                 result.getExam().getExamCode(),
                 result.getExam().getExamDate(),
-                result.getCandidateTcNo(),
+                // Listede TC maskeli gorunur (*********01). Tamamini gormek
+                // ayri bir uc uzerinden ve denetim kaydiyla yapiliyor.
+                TcNoProtector.mask(tcNoProtector.decrypt(result.getCandidateTcCipher())),
                 result.getCandidateFullName(),
                 result.getStatus().name(),
                 result.getExplanation(),

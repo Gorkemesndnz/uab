@@ -126,6 +126,9 @@ export default function ExamResultFormModal({ opened, result, exams, onClose, on
         <TextInput
           label="Aday TC No"
           placeholder="11 haneli TC kimlik no"
+          // Duzenlemede TC degistirilemiyor ve maskeli geliyor (*********01).
+          // Aciklama olmadan bu, bozuk veri gibi gorunurdu.
+          description={isEdit ? 'TC no maskeli gösterilir ve değiştirilemez.' : undefined}
           inputMode="numeric"
           maxLength={11}
           withAsterisk={!isEdit}

@@ -15,21 +15,28 @@ import java.util.UUID;
 
 public interface ExamResultRepository extends JpaRepository<ExamResult, UUID> {
 
-    Optional<ExamResult> findByExamIdAndCandidateTcNo(UUID examId, String candidateTcNo);
+    Optional<ExamResult> findByExamIdAndCandidateTcHash(UUID examId, String candidateTcHash);
 
     /**
      * Excel ice aktarmada mukerrer kontrolu icin: ilgili sinavlara ait mevcut
      * TC no'lar tek sorguda okunur, karsilastirma bellekte yapilir. Satir basina
      * ayri "var mi" sorgusu atmanin maliyeti dosya buyudukce dogrusal artiyordu.
      */
-    @Query("SELECT r.exam.id, r.candidateTcNo FROM ExamResult r WHERE r.exam.id IN :examIds")
-    List<Object[]> findExamIdAndTcNoByExamIdIn(@Param("examIds") Collection<UUID> examIds);
+    @Query("SELECT r.exam.id, r.candidateTcHash FROM ExamResult r WHERE r.exam.id IN :examIds")
+    List<Object[]> findExamIdAndTcHashByExamIdIn(@Param("examIds") Collection<UUID> examIds);
 
-    List<ExamResult> findByCandidateTcNo(String candidateTcNo);
+    List<ExamResult> findByCandidateTcHash(String candidateTcHash);
 
     /**
-     * Filtreli sonuc sorgusu. search; aday adi, TC no ve sinav adinda birlikte aranir.
-     * Null gecilen filtre yok sayilir.
+     * Filtreli sonuc sorgusu. search; aday adi ve sinav adinda kismi,
+     * TC'de ise TAM eslesme ile aranir. Null gecilen filtre yok sayilir.
+     *
+     * TC neden kismi aranamiyor: veritabaninda TC'nin kendisi degil HMAC
+     * parmak izi duruyor. Parmak izi tum degerden uretildigi icin parcasi
+     * aranamaz -- "555 ile baslayanlar" gibi bir sorgu matematiksel olarak
+     * mumkun degil. Bu yuzden cagiran taraf, arama metni 11 haneli bir TC
+     * gibi gorunuyorsa onun parmak izini searchTcHash olarak geciriyor
+     * (bkz. ExamResultService).
      *
      * JOIN FETCH sart: exam iliskisi LAZY, DTO'ya cevirirken her satir icin
      * sinav adi/kodu/tarihi okunuyor. Fetch olmadan sayfa basina bir sorgu
@@ -42,8 +49,8 @@ public interface ExamResultRepository extends JpaRepository<ExamResult, UUID> {
             JOIN FETCH r.exam e
             WHERE (CAST(:search AS string) IS NULL
                    OR LOWER(r.candidateFullName) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
-                   OR r.candidateTcNo LIKE CONCAT('%', CAST(:search AS string), '%')
-                   OR LOWER(e.examName) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))
+                   OR LOWER(e.examName) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+                   OR (:searchTcHash IS NOT NULL AND r.candidateTcHash = :searchTcHash))
               AND (:status IS NULL OR r.status = :status)
               AND (:examId IS NULL OR e.id = :examId)
             """,
@@ -52,12 +59,13 @@ public interface ExamResultRepository extends JpaRepository<ExamResult, UUID> {
             JOIN r.exam e
             WHERE (CAST(:search AS string) IS NULL
                    OR LOWER(r.candidateFullName) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
-                   OR r.candidateTcNo LIKE CONCAT('%', CAST(:search AS string), '%')
-                   OR LOWER(e.examName) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))
+                   OR LOWER(e.examName) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+                   OR (:searchTcHash IS NOT NULL AND r.candidateTcHash = :searchTcHash))
               AND (:status IS NULL OR r.status = :status)
               AND (:examId IS NULL OR e.id = :examId)
             """)
     Page<ExamResult> search(@Param("search") String search,
+                            @Param("searchTcHash") String searchTcHash,
                             @Param("status") ResultStatus status,
                             @Param("examId") UUID examId,
                             Pageable pageable);

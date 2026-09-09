@@ -181,6 +181,34 @@ class ExcelImportIntegrationTest {
                 .andExpect(jsonPath("$.successCount").value(3));
     }
 
+    /**
+     * Turkce karakter kullanmadan yazilan durumlar da kabul edilmeli.
+     *
+     * Bu testin ozel bir gecmisi var: durum metni once Turkce locale ile
+     * buyutuluyordu ve "Basarili".toUpperCase(tr) "BASARILİ" veriyordu --
+     * son harf noktali I oldugu icin hicbir karsilastirmaya uymuyor, yani
+     * Turkce klavyesi olmayan bir yoneticinin yazdigi metin reddediliyordu.
+     * Ustelik hata mesajinin kendisi "Basarili" yazilabilecegini soyluyordu.
+     * Buyuk/kucuk harf varyantlarini da birlikte dogruluyoruz.
+     */
+    @Test
+    @WithMockUser(username = "11111111111", roles = "ADMIN")
+    void import_acceptsAsciiAndMixedCaseStatusLabels() throws Exception {
+        createExam("IMP-ASCII-01");
+
+        byte[] file = buildWorkbook(true, List.of(
+                new String[]{"IMP-ASCII-01", "12345678901", "Duz Ascii", "Basarili", null},
+                new String[]{"IMP-ASCII-01", "12345678902", "Buyuk Harf", "BASARISIZ", null},
+                new String[]{"IMP-ASCII-01", "12345678903", "Kucuk Harf", "beklemede", null},
+                new String[]{"IMP-ASCII-01", "12345678904", "Esanlam", "Gecti", null},
+                new String[]{"IMP-ASCII-01", "12345678905", "Esanlam Ikinci", "KALDI", null}));
+
+        mockMvc.perform(multipart(IMPORT_URL).file(excelFile(file)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.successCount").value(5))
+                .andExpect(jsonPath("$.failureCount").value(0));
+    }
+
     // ---------------------------------------------------------------- satir bazli hatalar
 
     /**

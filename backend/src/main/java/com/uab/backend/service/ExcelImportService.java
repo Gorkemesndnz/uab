@@ -56,8 +56,6 @@ public class ExcelImportService {
      */
     private static final int MAX_ROWS = 10_000;
 
-    private static final Locale TR = Locale.of("tr", "TR");
-
     private final ExamResultService examResultService;
     private final ExamRepository examRepository;
     private final ExamResultRepository examResultRepository;
@@ -243,15 +241,41 @@ public class ExcelImportService {
             return null;
         }
 
-        String normalized = status.toUpperCase(TR);
+        String normalized = normalizeForCompare(status);
         return switch (normalized) {
-            case "BEKLEMEDE", "DEGERLENDIRILIYOR", "DEĞERLENDİRİLİYOR", "PENDING" -> ResultStatus.PENDING.name();
-            case "BASARILI", "BAŞARILI", "GECTI", "GEÇTİ", "APPROVED" -> ResultStatus.APPROVED.name();
-            case "BASARISIZ", "BAŞARISIZ", "KALDI", "REJECTED" -> ResultStatus.REJECTED.name();
+            case "BEKLEMEDE", "DEGERLENDIRILIYOR", "PENDING" -> ResultStatus.PENDING.name();
+            case "BASARILI", "GECTI", "APPROVED" -> ResultStatus.APPROVED.name();
+            case "BASARISIZ", "KALDI", "REJECTED" -> ResultStatus.REJECTED.name();
             default -> throw new ExcelImportException("Gecersiz durum: " + status
                     + " - Kullanilabilir degerler: Beklemede, Basarili, Basarisiz "
                     + "(veya PENDING, APPROVED, REJECTED). Bos birakilirsa Beklemede kabul edilir.");
         };
+    }
+
+    /**
+     * Durum metnini karsilastirmaya hazirlar: Turkce harfleri ASCII karsiligina
+     * indirger, sonra buyutur.
+     *
+     * Neden gerekli: Turkce locale'de "Basarili".toUpperCase() "BASARILİ" verir --
+     * son harf noktali I olur ve hicbir case'e uymaz. Yani Turkce klavyesi
+     * olmayan bir yoneticinin yazdigi duz ASCII metin reddedilirdi. Harfleri
+     * once sadelestirip Locale.ROOT ile buyuterek "Başarılı", "BAŞARILI",
+     * "basarili" ve "Basarili" yazimlarinin hepsini ayni kovaya dusuruyoruz.
+     */
+    private static String normalizeForCompare(String value) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (char c : value.toCharArray()) {
+            sb.append(switch (c) {
+                case 'ı', 'İ', 'i', 'I' -> 'i';
+                case 'ş', 'Ş' -> 's';
+                case 'ğ', 'Ğ' -> 'g';
+                case 'ü', 'Ü' -> 'u';
+                case 'ö', 'Ö' -> 'o';
+                case 'ç', 'Ç' -> 'c';
+                default -> c;
+            });
+        }
+        return sb.toString().toUpperCase(Locale.ROOT);
     }
 
     /**

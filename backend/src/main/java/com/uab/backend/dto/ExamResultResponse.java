@@ -3,6 +3,7 @@ package com.uab.backend.dto;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import com.uab.backend.audit.Auditable;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import java.util.UUID;
 
@@ -79,6 +80,24 @@ public class ExamResultResponse implements Auditable {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+
+    /**
+     * Denetim kaydina yazilacak "hangi alan neyden neye degisti" ozeti.
+     * Servis doldurur, AuditAspect okur. Istemciye gonderilmez: denetim
+     * bilgisi API yanitinin bir parcasi degil, ic isleyisin notu.
+     */
+    @JsonIgnore
+    private String auditChanges;
+
+    public void setAuditChanges(String auditChanges) {
+        this.auditChanges = auditChanges;
+    }
+
+    @Override
+    public String auditChanges() {
+        return auditChanges;
     }
 
     /**

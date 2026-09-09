@@ -134,4 +134,42 @@ class ExamServiceTest {
 
         verify(examRepository, never()).save(any());
     }
+
+    /** Denetim kaydi icin: degisen alanlar "eskisi -> yenisi" seklinde yazilmali. */
+    @Test
+    void update_recordsChangedFieldsForAudit() {
+        ExamRequest request = new ExamRequest();
+        request.setExamName("KPSS 2026 Ek Yerlestirme");
+        request.setExamCode("KPSS-2026-A");
+        request.setExamDate(LocalDate.of(2026, 7, 15));
+        request.setStatus("PASSIVE");
+
+        when(examRepository.findById(existingExam.getId())).thenReturn(Optional.of(existingExam));
+        when(examRepository.findByExamCode("KPSS-2026-A")).thenReturn(Optional.of(existingExam));
+        when(examRepository.save(any(Exam.class))).thenAnswer(i -> i.getArgument(0));
+
+        ExamResponse response = examService.update(existingExam.getId(), request);
+
+        assertThat(response.auditChanges())
+                .isEqualTo("Sinav adi: KPSS 2026 -> KPSS 2026 Ek Yerlestirme | Durum: Aktif -> Pasif");
+    }
+
+    /** Olusturmada kaydin dogdugu haldeki alanlar denetim kaydina yazilmali. */
+    @Test
+    void create_recordsInitialFieldsForAudit() {
+        ExamRequest request = new ExamRequest();
+        request.setExamName("YDS 2026");
+        request.setExamCode("YDS-2026-B");
+        request.setExamDate(LocalDate.of(2026, 8, 1));
+        request.setStatus("ACTIVE");
+
+        when(examRepository.findByExamCode("YDS-2026-B")).thenReturn(Optional.empty());
+        when(examRepository.save(any(Exam.class))).thenAnswer(i -> i.getArgument(0));
+
+        ExamResponse response = examService.create(request);
+
+        // Sinav adi ve kodu denetim etiketinde zaten gectigi icin burada tekrarlanmaz.
+        assertThat(response.auditChanges())
+                .isEqualTo("Sinav tarihi: 2026-08-01 | Durum: Aktif");
+    }
 }

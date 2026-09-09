@@ -17,6 +17,9 @@ dist/
 dist-ssr/
 *.local
 
+# Test kapsam raporu her calistirmada yeniden uretiliyor.
+coverage/
+
 # --- Loglar ---
 logs/
 *.log

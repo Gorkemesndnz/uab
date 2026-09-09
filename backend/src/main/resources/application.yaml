@@ -15,6 +15,14 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: true
+  servlet:
+    multipart:
+      # Excel ice aktarma disinda dosya yukleyen bir uc yok. Sinir bilincli
+      # olarak dar: buyuk bir dosya once sunucuyu mesgul eder, sonra zaten
+      # ExcelFileGuard tarafindan reddedilirdi. Burada kesmek daha ucuz.
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   flyway:
     # Migration dosyalari UTF-8; bu satir olmazsa Turkce karakterler
     # platformun varsayilan kod sayfasiyla (Windows'ta cp1254) okunur ve bozulur.

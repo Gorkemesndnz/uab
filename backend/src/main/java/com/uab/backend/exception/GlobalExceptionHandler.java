@@ -11,6 +11,9 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDateTime;
 import java.util.stream.Collectors;
@@ -18,6 +21,33 @@ import java.util.stream.Collectors;
 @RestControllerAdvice //"Bu sınıf, projedeki TÜM controller'lardan fırlatılan exception'ları dinlesin/yakalasın.
 // " Yani tek bir controller'a değil, tüm API'ye bağlı çalışır.
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    /**
+     * Excel ice aktarmada dosyanin tamamini gecersiz kilan hatalar.
+     * Mesaj bilincli olarak yoneticiye gosterilmek uzere yazildigi icin
+     * oldugu gibi iletilir.
+     */
+    @ExceptionHandler(ExcelImportException.class)
+    public ResponseEntity<ErrorResponse> handleExcelImport(
+            ExcelImportException ex, HttpServletRequest request) {
+
+        return badRequest(ex.getMessage(), request);
+    }
+
+    /**
+     * Yuklenen dosya multipart sinirini asinca Spring bunu firlatir. Varsayilan
+     * davranista istek controller'a hic ulasmadigi icin kullanici 401/500 gibi
+     * alakasiz bir hata gorurdu.
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleMaxUploadSize(
+            MaxUploadSizeExceededException ex, HttpServletRequest request) {
+
+        return badRequest("Dosya cok buyuk. Lutfen daha kucuk bir dosya secin "
+                + "veya kayitlari birden fazla dosyaya bolun.", request);
+    }
 
     @ExceptionHandler(ResourceNotFoundException.class)   //bu metoda özel bir annotation, "bu metot, spesifik olarak ResourceNotFoundException tipindeki hataları yakalasın" diyor.
     // Projenin herhangi bir yerinde throw new ResourceNotFoundException(...) çalıştığında, Spring otomatik olarak bu metodu çağırır.
@@ -142,6 +172,42 @@ public class GlobalExceptionHandler {
             InvalidDataAccessApiUsageException ex, HttpServletRequest request) {
 
         return badRequest("Zorunlu bir alan eksik veya geçersiz", request);
+    }
+
+    /**
+     * Yakalanmamis her sey icin son durak. Yiginin ic detayini (sinif adlari,
+     * dosya yollari, SQL parcalari) kullaniciya gostermek hem anlamsiz hem de
+     * bilgi sizmasi; log'a tam haliyle yaziyoruz, ekrana genel mesaj veriyoruz.
+     *
+     * Spring'in kendi HTTP hatalari (405 Method Not Allowed, 404, desteklenmeyen
+     * medya tipi...) bu yoldan GECMEZ: ErrorResponse arayuzunu uygulayan bu
+     * istisnalar Spring'in kendi isleyicisi tarafindan dogru durum koduyla
+     * yanitlanir. Asagidaki @ExceptionHandler(Throwable.class) daha genel oldugu
+     * icin Spring once daha ozel olan kendi isleyicisini secer.
+     */
+    @ExceptionHandler(Throwable.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(
+            Throwable ex, HttpServletRequest request) throws Throwable {
+
+        // Spring'in kendi HTTP hatalari (405 Method Not Allowed, 404, desteklenmeyen
+        // medya tipi...) ErrorResponse arayuzunu uygular ve dogru durum koduyla
+        // yanitlanmalari gerekir. @ExceptionHandler daha ozel oldugu icin Spring
+        // onlari da buraya yonlendiriyor; yeniden firlatarak cerceveye geri
+        // veriyoruz ki 405 iken 500 gorunmesinler.
+        if (ex instanceof org.springframework.web.ErrorResponse) {
+            throw ex;
+        }
+
+        log.error("Beklenmeyen hata: {}", request.getRequestURI(), ex);
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
+        body.setError(HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
+        body.setMessage("Beklenmeyen bir hata olustu. Sorun devam ederse sistem yoneticisine basvurun.");
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
     }
 
     private ResponseEntity<ErrorResponse> badRequest(String message, HttpServletRequest request) {

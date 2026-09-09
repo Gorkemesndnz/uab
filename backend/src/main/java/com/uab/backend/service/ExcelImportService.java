@@ -1,11 +1,18 @@
 package com.uab.backend.service;
 
+import com.uab.backend.audit.Audited;
 import com.uab.backend.dto.ExamResultRequest;
 import com.uab.backend.dto.ExcelImportResponse;
 import com.uab.backend.dto.ExcelImportRowError;
-import com.uab.backend.exception.ResourceNotFoundException;
+import com.uab.backend.entity.Exam;
+import com.uab.backend.entity.ResultStatus;
+import com.uab.backend.exception.ExcelImportException;
+import com.uab.backend.repository.ExamRepository;
+import com.uab.backend.repository.ExamResultRepository;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
+import org.apache.poi.EmptyFileException;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.Row;
@@ -18,90 +25,233 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Excel dosyasından toplu sınav sonucu içe aktarma.
- * Beklenen sütun sırası (1. satır başlık, veriler 2. satırdan başlar):
+ * Excel dosyasindan toplu sinav sonucu ice aktarma.
+ *
+ * Beklenen sutun sirasi (1. satir baslik, veriler 2. satirdan baslar):
  * A: examCode | B: candidateTcNo | C: candidateFullName | D: status (opsiyonel) | E: explanation (opsiyonel)
  *
- * Satır bazlı hata yönetimi: bir satır hatalıysa diğer satırlar etkilenmez,
- * her satırın sonucu (başarılı/başarısız + sebep) ayrı ayrı raporlanır.
+ * Satir bazli hata yonetimi: bir satir hataliysa digerleri etkilenmez, her
+ * satirin sonucu ayri ayri raporlanir.
+ *
+ * Dosya disaridan geldigi icin once {@link ExcelFileGuard} ile dogrulanir;
+ * ancak ondan sonra POI'ye acturulur.
  */
 @Service
 public class ExcelImportService {
 
+    /**
+     * Tek seferde islenebilecek azami satir sayisi. Ustu reddedilir; amac hem
+     * istegin dakikalarca surmesini hem de bellegin dolmasini onlemek.
+     */
+    private static final int MAX_ROWS = 10_000;
+
+    private static final Locale TR = Locale.of("tr", "TR");
+
     private final ExamResultService examResultService;
+    private final ExamRepository examRepository;
+    private final ExamResultRepository examResultRepository;
     private final Validator validator;
 
-    public ExcelImportService(ExamResultService examResultService, Validator validator) {
+    public ExcelImportService(ExamResultService examResultService,
+                              ExamRepository examRepository,
+                              ExamResultRepository examResultRepository,
+                              Validator validator) {
         this.examResultService = examResultService;
+        this.examRepository = examRepository;
+        this.examResultRepository = examResultRepository;
         this.validator = validator;
     }
 
+    @Audited(action = "IMPORT", entityType = "ExamResult")
     public ExcelImportResponse importExamResults(MultipartFile file) {
+        ExcelFileGuard.validate(file);
+
         List<ExcelImportRowError> errors = new ArrayList<>();
-        int totalRows = 0;
-        int successCount = 0;
+        List<RawRow> rows;
+
+        // Zip bomb korumasi: xlsx aslinda bir zip arsivi. Cok yuksek sikistirma
+        // oranli bir dosya acilirken bellegi doldurabilir; POI'nin esigini
+        // dosya basina daraltiyoruz.
+        ZipSecureFile.setMinInflateRatio(0.005d);
 
         try (InputStream inputStream = file.getInputStream();
              Workbook workbook = WorkbookFactory.create(inputStream)) {
 
-            Sheet sheet = workbook.getSheetAt(0);
-
-            for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
-                Row row = sheet.getRow(rowIndex);
-                if (row == null || isRowEmpty(row)) {
-                    continue;
-                }
-
-                totalRows++;
-                int excelRowNumber = rowIndex + 1; // kullanıcıya gösterilecek satır no (Excel'deki gerçek satır)
-
-                try {
-                    ExamResultRequest request = parseRow(row);
-                    validateRequest(request);
-                    examResultService.create(request);
-                    successCount++;
-                } catch (Exception ex) {
-                    errors.add(new ExcelImportRowError(excelRowNumber, ex.getMessage()));
-                }
+            if (workbook.getNumberOfSheets() == 0) {
+                throw new ExcelImportException(
+                        "Dosyada hicbir sayfa yok. Bos bir dosya gondermis olabilirsiniz.");
             }
 
+            Sheet sheet = workbook.getSheetAt(0);
+            rows = readRows(sheet);
+
+        } catch (ExcelImportException e) {
+            throw e;
+        } catch (EmptyFileException e) {
+            throw new ExcelImportException("Dosya bos. Lutfen icinde veri olan bir Excel dosyasi secin.");
         } catch (IOException e) {
-            throw new IllegalArgumentException("Excel dosyası okunamadı: " + e.getMessage());
+            throw new ExcelImportException("Dosya okunamadi. Dosya bozuk olabilir; Excel ile acip "
+                    + "Farkli Kaydet secenegiyle .xlsx olarak kaydedip tekrar deneyin.");
+        } catch (RuntimeException e) {
+            // POI bicim/bellek hatalarini kendi tipleriyle firlatiyor
+            // (RecordFormatException, POIXMLException, NotOfficeXmlFileException...).
+            // Kullaniciya ic detay sizdirmadan tek ve anlasilir mesaj veriyoruz.
+            throw new ExcelImportException("Dosya okunamadi. Gecerli bir Excel dosyasi oldugundan emin olun "
+                    + "(bozuk, parola korumali veya desteklenmeyen bir dosya olabilir).");
         }
 
-        return new ExcelImportResponse(totalRows, successCount, errors.size(), errors);
+        if (rows.isEmpty()) {
+            throw new ExcelImportException("Dosyada islenecek satir bulunamadi. Ilk satir baslik kabul edilir, "
+                    + "veriler 2. satirdan itibaren yazilmalidir.");
+        }
+
+        return processRows(rows, errors);
     }
 
-    private ExamResultRequest parseRow(Row row) {
-        String examCode = getStringCell(row, 0);
-        String candidateTcNo = getStringCell(row, 1);
-        String candidateFullName = getStringCell(row, 2);
-        String status = getStringCell(row, 3);
-        String explanation = getStringCell(row, 4);
+    /**
+     * Satirlari once bellege alir. Boylece sinav kodlari ve mukerrer kontrolu
+     * icin gereken veriyi tek sorguda cekebiliyoruz (satir basina sorgu yerine).
+     */
+    private List<RawRow> readRows(Sheet sheet) {
+        List<RawRow> rows = new ArrayList<>();
 
-        if (examCode == null || examCode.isBlank()) {
-            throw new IllegalArgumentException("Sınav kodu (examCode) boş olamaz");
+        for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
+            if (row == null || isRowEmpty(row)) {
+                continue;
+            }
+
+            if (rows.size() >= MAX_ROWS) {
+                throw new ExcelImportException("Dosyada " + MAX_ROWS + " satirdan fazla veri var. "
+                        + "Lutfen dosyayi parcalara bolup ayri ayri yukleyin.");
+            }
+
+            rows.add(new RawRow(
+                    rowIndex + 1, // Excel'de gorunen gercek satir no
+                    getStringCell(row, 0),
+                    getStringCell(row, 1),
+                    getStringCell(row, 2),
+                    getStringCell(row, 3),
+                    getStringCell(row, 4)));
         }
-        if (candidateTcNo == null || candidateTcNo.isBlank()) {
-            throw new IllegalArgumentException("TC no (candidateTcNo) boş olamaz");
-        }
-        if (candidateFullName == null || candidateFullName.isBlank()) {
-            throw new IllegalArgumentException("Aday adı (candidateFullName) boş olamaz");
+        return rows;
+    }
+
+    private ExcelImportResponse processRows(List<RawRow> rows, List<ExcelImportRowError> errors) {
+        // Dosyadaki tum sinav kodlarini TEK sorguda cek.
+        Set<String> codes = rows.stream()
+                .map(r -> trim(r.examCode()))
+                .filter(c -> c != null && !c.isBlank())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        Map<String, Exam> examsByCode = new HashMap<>();
+        if (!codes.isEmpty()) {
+            for (Exam exam : examRepository.findByExamCodeIn(codes)) {
+                examsByCode.put(exam.getExamCode(), exam);
+            }
         }
 
-        ExamResultRequest request = new ExamResultRequest();
-        request.setExamId(resolveExamId(examCode));
-        request.setCandidateTcNo(candidateTcNo.trim());
-        request.setCandidateFullName(candidateFullName.trim());
-        request.setStatus(status != null && !status.isBlank() ? status.trim().toUpperCase() : null);
-        request.setExplanation(explanation != null && !explanation.isBlank() ? explanation.trim() : null);
+        // Mukerrer kontrolu icin ilgili sinavlarin mevcut TC no'larini TEK sorguda cek.
+        Set<UUID> examIds = examsByCode.values().stream().map(Exam::getId).collect(Collectors.toSet());
+        Set<String> existingKeys = new HashSet<>();
+        if (!examIds.isEmpty()) {
+            for (Object[] pair : examResultRepository.findExamIdAndTcNoByExamIdIn(examIds)) {
+                existingKeys.add(pair[0] + "|" + pair[1]);
+            }
+        }
 
-        return request;
+        // Giris yapan yoneticinin id'si her satirda degil, bir kez okunuyor.
+        UUID adminId = examResultService.currentAdminId();
+
+        int successCount = 0;
+
+        for (RawRow raw : rows) {
+            try {
+                String examCode = trim(raw.examCode());
+                String tcNo = trim(raw.candidateTcNo());
+                String fullName = trim(raw.candidateFullName());
+
+                if (isBlank(examCode)) {
+                    throw new ExcelImportException("Sinav kodu bos olamaz (A sutunu)");
+                }
+                if (isBlank(tcNo)) {
+                    throw new ExcelImportException("TC no bos olamaz (B sutunu)");
+                }
+                if (isBlank(fullName)) {
+                    throw new ExcelImportException("Aday adi bos olamaz (C sutunu)");
+                }
+
+                Exam exam = examsByCode.get(examCode);
+                if (exam == null) {
+                    throw new ExcelImportException("Sinav kodu bulunamadi: " + examCode
+                            + " - Sinavlar sekmesindeki kodla birebir ayni olmali.");
+                }
+
+                String key = exam.getId() + "|" + tcNo;
+                if (existingKeys.contains(key)) {
+                    throw new ExcelImportException(
+                            "Bu sinav icin bu TC no'ya ait sonuc zaten kayitli: " + tcNo);
+                }
+
+                ExamResultRequest request = new ExamResultRequest();
+                request.setExamId(exam.getId());
+                request.setCandidateTcNo(tcNo);
+                request.setCandidateFullName(fullName);
+                request.setStatus(parseStatus(raw.status()));
+                String explanation = trim(raw.explanation());
+                request.setExplanation(isBlank(explanation) ? null : explanation);
+
+                validateRequest(request);
+                examResultService.createForImport(exam, tcNo, fullName,
+                        request.getStatus(), request.getExplanation(), adminId);
+
+                // Ayni dosyada tekrar eden satir da mukerrer sayilsin.
+                existingKeys.add(key);
+                successCount++;
+
+            } catch (ExcelImportException | IllegalArgumentException ex) {
+                errors.add(new ExcelImportRowError(raw.rowNumber(), ex.getMessage()));
+            } catch (RuntimeException ex) {
+                // Beklenmedik hata tek satiri dusursun, dosyanin tamamini degil.
+                errors.add(new ExcelImportRowError(raw.rowNumber(),
+                        "Satir kaydedilemedi. Verileri kontrol edip tekrar deneyin."));
+            }
+        }
+
+        return new ExcelImportResponse(rows.size(), successCount, errors.size(), errors);
+    }
+
+    /**
+     * Durum sutunu bos birakilabilir (servis PENDING atar). Doluysa hem Ingilizce
+     * enum adini hem Turkce karsiligini kabul ediyoruz: yonetici ekranda
+     * Basarili goruyorsa Excel'e de oyle yazmasi dogal.
+     */
+    private String parseStatus(String rawStatus) {
+        String status = trim(rawStatus);
+        if (isBlank(status)) {
+            return null;
+        }
+
+        String normalized = status.toUpperCase(TR);
+        return switch (normalized) {
+            case "BEKLEMEDE", "DEGERLENDIRILIYOR", "DEĞERLENDİRİLİYOR", "PENDING" -> ResultStatus.PENDING.name();
+            case "BASARILI", "BAŞARILI", "GECTI", "GEÇTİ", "APPROVED" -> ResultStatus.APPROVED.name();
+            case "BASARISIZ", "BAŞARISIZ", "KALDI", "REJECTED" -> ResultStatus.REJECTED.name();
+            default -> throw new ExcelImportException("Gecersiz durum: " + status
+                    + " - Kullanilabilir degerler: Beklemede, Basarili, Basarisiz "
+                    + "(veya PENDING, APPROVED, REJECTED). Bos birakilirsa Beklemede kabul edilir.");
+        };
     }
 
     /**
@@ -116,13 +266,8 @@ public class ExcelImportService {
             String message = violations.stream()
                     .map(ConstraintViolation::getMessage)
                     .collect(Collectors.joining(", "));
-            throw new IllegalArgumentException(message);
+            throw new ExcelImportException(message);
         }
-    }
-
-    private java.util.UUID resolveExamId(String examCode) {
-        return examResultService.findExamIdByCode(examCode)
-                .orElseThrow(() -> new ResourceNotFoundException("Sınav kodu bulunamadı: " + examCode));
     }
 
     private boolean isRowEmpty(Row row) {
@@ -140,16 +285,62 @@ public class ExcelImportService {
         if (cell == null) {
             return null;
         }
-        if (cell.getCellType() == CellType.STRING) {
-            return cell.getStringCellValue();
-        }
-        if (cell.getCellType() == CellType.NUMERIC) {
-            double numValue = cell.getNumericCellValue();
-            if (numValue == Math.floor(numValue)) {
-                return String.valueOf((long) numValue);
+        CellType type = cell.getCellType();
+
+        // Formullu hucrede formulun kendisi degil, hesaplanan sonuc okunmali.
+        if (type == CellType.FORMULA) {
+            try {
+                type = cell.getCachedFormulaResultType();
+            } catch (RuntimeException e) {
+                return null;
             }
-            return String.valueOf(numValue);
         }
-        return cell.toString();
+
+        return switch (type) {
+            case STRING -> cell.getStringCellValue();
+            case NUMERIC -> numericToString(cell);
+            case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
+            case BLANK, ERROR -> null;
+            default -> safeToString(cell);
+        };
+    }
+
+    private String numericToString(Cell cell) {
+        double numValue;
+        try {
+            numValue = cell.getNumericCellValue();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        // TC no gibi degerler Excel'de sayi olarak tutuluyor; 1.2345678901E10
+        // gibi bilimsel gosterime dusmemesi icin tam sayiyi duz yaziyoruz.
+        if (numValue == Math.floor(numValue) && !Double.isInfinite(numValue)) {
+            return String.valueOf((long) numValue);
+        }
+        return String.valueOf(numValue);
+    }
+
+    private String safeToString(Cell cell) {
+        try {
+            return cell.toString();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String trim(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /**
+     * Dosyadan okunan ham satir. Once tumu bellege alinir, sonra toplu
+     * sorgularla islenir.
+     */
+    private record RawRow(int rowNumber, String examCode, String candidateTcNo,
+                          String candidateFullName, String status, String explanation) {
     }
 }

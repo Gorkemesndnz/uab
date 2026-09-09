@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,14 @@ import java.util.UUID;
 public interface ExamResultRepository extends JpaRepository<ExamResult, UUID> {
 
     Optional<ExamResult> findByExamIdAndCandidateTcNo(UUID examId, String candidateTcNo);
+
+    /**
+     * Excel ice aktarmada mukerrer kontrolu icin: ilgili sinavlara ait mevcut
+     * TC no'lar tek sorguda okunur, karsilastirma bellekte yapilir. Satir basina
+     * ayri "var mi" sorgusu atmanin maliyeti dosya buyudukce dogrusal artiyordu.
+     */
+    @Query("SELECT r.exam.id, r.candidateTcNo FROM ExamResult r WHERE r.exam.id IN :examIds")
+    List<Object[]> findExamIdAndTcNoByExamIdIn(@Param("examIds") Collection<UUID> examIds);
 
     List<ExamResult> findByCandidateTcNo(String candidateTcNo);
 

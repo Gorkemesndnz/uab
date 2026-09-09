@@ -10,14 +10,44 @@ import { errorMessage } from '../api/client'
  * eder ve her hatalı satır sebebiyle birlikte raporlanır. Bu yüzden burada
  * "başarılı/başarısız" ikilisi yerine özet + hata tablosu gösteriyoruz.
  */
+
+// Backend ile aynı sınır (ExcelFileGuard.MAX_FILE_SIZE_BYTES). Burada da
+// bakıyoruz ki kullanıcı dosyayı yükleyip bekledikten sonra reddedilmesin --
+// seçer seçmez söylüyoruz. Asıl karar yine backend'in.
+const MAX_FILE_SIZE = 5 * 1024 * 1024
+const ALLOWED_EXTENSIONS = ['.xlsx', '.xls']
+
+function formatSize(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.round(bytes / 1024)} KB`
+}
+
+function validateFile(file) {
+  if (!file) return null
+
+  const name = file.name.toLowerCase()
+  if (!ALLOWED_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+    return 'Yalnızca Excel dosyası yükleyebilirsiniz (.xlsx veya .xls).'
+  }
+  if (file.size === 0) {
+    return 'Seçilen dosya boş.'
+  }
+  if (file.size > MAX_FILE_SIZE) {
+    return `Dosya çok büyük (${formatSize(file.size)}). En fazla ${formatSize(MAX_FILE_SIZE)} yükleyebilirsiniz.`
+  }
+  return null
+}
+
 export default function ExcelImportModal({ opened, onClose, onImported }) {
   const [file, setFile] = useState(null)
+  const [fileError, setFileError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState(null)
   const [report, setReport] = useState(null)
 
   const reset = () => {
     setFile(null)
+    setFileError(null)
     setServerError(null)
     setReport(null)
   }
@@ -29,8 +59,16 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
     onClose()
   }
 
+  const handleFileChange = (selected) => {
+    setFile(selected)
+    setFileError(validateFile(selected))
+    // Yeni dosya seçilince önceki denemenin sonucu ekranda kalmasın.
+    setServerError(null)
+    setReport(null)
+  }
+
   const handleUpload = async () => {
-    if (!file) return
+    if (!file || fileError) return
     setServerError(null)
     setReport(null)
     setSubmitting(true)
@@ -43,6 +81,8 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
     }
   }
 
+  const allFailed = report && report.totalRows > 0 && report.successCount === 0
+
   return (
     <Modal
       opened={opened}
@@ -51,6 +91,10 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
       centered
       radius="md"
       size="lg"
+      // Yükleme sürerken yanlışlıkla kapatıp "ne oldu" durumunda kalmasın.
+      closeOnClickOutside={!submitting}
+      closeOnEscape={!submitting}
+      withCloseButton={!submitting}
     >
       <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600 ring-1 ring-slate-200">
         <p className="font-medium text-slate-700">Beklenen sütun sırası</p>
@@ -60,8 +104,10 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
         </p>
         <p className="mt-1 text-slate-500">
           İlk satır başlık kabul edilir, veriler 2. satırdan okunur. Durum boş bırakılırsa
-          &quot;Değerlendiriliyor&quot; atanır.
+          &quot;Değerlendiriliyor&quot; atanır; dolduracaksanız Başarılı, Başarısız veya Beklemede
+          yazabilirsiniz.
         </p>
+        <p className="mt-1 text-slate-500">Tek dosyada en fazla 10.000 satır ve 5 MB.</p>
       </div>
 
       <FileInput
@@ -69,13 +115,22 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
         placeholder="Dosya seçin (.xlsx / .xls)"
         accept=".xlsx,.xls"
         value={file}
-        onChange={setFile}
+        onChange={handleFileChange}
+        error={fileError}
         clearable
+        disabled={submitting}
         className="mt-4"
       />
 
+      {submitting && (
+        <Alert color="blue" variant="light" radius="md" className="mt-4">
+          Dosya yükleniyor ve satırlar işleniyor. Büyük dosyalarda bu işlem biraz sürebilir,
+          lütfen pencereyi kapatmayın.
+        </Alert>
+      )}
+
       {serverError && (
-        <Alert color="red" variant="light" radius="md" className="mt-4">
+        <Alert color="red" variant="light" radius="md" className="mt-4" title="Dosya yüklenemedi">
           {serverError}
         </Alert>
       )}
@@ -83,13 +138,25 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
       {report && (
         <div className="mt-4">
           <Alert
-            color={report.failureCount > 0 ? 'yellow' : 'green'}
+            color={allFailed ? 'red' : report.failureCount > 0 ? 'yellow' : 'green'}
             variant="light"
             radius="md"
-            title="Yükleme tamamlandı"
+            title={
+              allFailed
+                ? 'Hiçbir satır kaydedilemedi'
+                : report.failureCount > 0
+                  ? 'Yükleme tamamlandı, bazı satırlar atlandı'
+                  : 'Yükleme tamamlandı'
+            }
           >
             Toplam {report.totalRows} satır okundu · {report.successCount} başarılı ·{' '}
             {report.failureCount} hatalı
+            {report.failureCount > 0 && (
+              <span className="mt-1 block text-slate-600">
+                Başarılı satırlar kaydedildi. Aşağıdaki satırları düzeltip dosyayı yeniden
+                yükleyebilirsiniz; daha önce kaydedilenler mükerrer olarak atlanır.
+              </span>
+            )}
           </Alert>
 
           {report.errors?.length > 0 && (
@@ -102,12 +169,14 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {report.errors.map((rowError) => (
-                    <Table.Tr key={rowError.rowNumber}>
-                      <Table.Td className="text-slate-600">{rowError.rowNumber}</Table.Td>
-                      <Table.Td className="text-slate-700">{rowError.reason}</Table.Td>
-                    </Table.Tr>
-                  ))}
+                  {[...report.errors]
+                    .sort((a, b) => a.rowNumber - b.rowNumber)
+                    .map((rowError) => (
+                      <Table.Tr key={rowError.rowNumber}>
+                        <Table.Td className="text-slate-600">{rowError.rowNumber}</Table.Td>
+                        <Table.Td className="text-slate-700">{rowError.reason}</Table.Td>
+                      </Table.Tr>
+                    ))}
                 </Table.Tbody>
               </Table>
             </div>
@@ -119,7 +188,7 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
         <Button variant="default" onClick={handleClose} disabled={submitting}>
           {report ? 'Kapat' : 'Vazgeç'}
         </Button>
-        <Button onClick={handleUpload} loading={submitting} disabled={!file}>
+        <Button onClick={handleUpload} loading={submitting} disabled={!file || !!fileError}>
           Yükle
         </Button>
       </div>

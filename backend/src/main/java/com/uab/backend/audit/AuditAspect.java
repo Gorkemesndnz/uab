@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.AfterReturning;
 import org.aspectj.lang.annotation.Aspect;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -11,7 +13,6 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.lang.reflect.Method;
-import java.util.Arrays;
 
 /**
  * @Audited ile işaretlenmiş her metot başarıyla (hata fırlatmadan) tamamlandığında
@@ -21,6 +22,8 @@ import java.util.Arrays;
 @Aspect
 @Component
 public class AuditAspect {
+
+    private static final Logger log = LoggerFactory.getLogger(AuditAspect.class);
 
     /** Vekil sunucu arkasinda gercek istemci IP'si bu baslikta gelir. */
     private static final String FORWARDED_HEADER = "X-Forwarded-For";
@@ -37,15 +40,24 @@ public class AuditAspect {
         String actorUsername = getCurrentUsername();
         String entityId = extractEntityId(result, joinPoint.getArgs());
 
-        auditService.record(
-                null,
-                actorUsername,
-                audited.action(),
-                audited.entityType(),
-                entityId,
-                buildDetail(audited, result),
-                currentIpAddress()
-        );
+        try {
+            auditService.record(
+                    null,
+                    actorUsername,
+                    audited.action(),
+                    audited.entityType(),
+                    entityId,
+                    buildDetail(audited, result),
+                    currentIpAddress()
+            );
+        } catch (RuntimeException e) {
+            // Denetim kaydi yazilamadi diye yoneticinin asil islemi geri
+            // alinmamali: sinav kaydedildiyse kaydedilmis olarak kalsin.
+            // Kaybi sessizce gecistirmiyoruz -- ayni iz uygulama log'una
+            // (ve audit.log dosyasina) hata seviyesinde dusuyor.
+            log.error("Denetim kaydi yazilamadi: action={} entityType={} actor={}",
+                    audited.action(), audited.entityType(), actorUsername, e);
+        }
     }
 
     /**
@@ -80,6 +92,7 @@ public class AuditAspect {
             case "CREATE" -> "Olusturuldu";
             case "UPDATE" -> "Guncellendi";
             case "DELETE" -> "Silindi";
+            case "IMPORT" -> "Ice aktarildi";
             default -> action;
         };
     }
@@ -117,16 +130,37 @@ public class AuditAspect {
         return request.getRemoteAddr();
     }
 
+    /** entity_id sutununun genisligi; uzun degerler burada kesilir. */
+    private static final int MAX_ENTITY_ID_LENGTH = 100;
+
     private String extractEntityId(Object result, Object[] args) {
         String idFromResult = tryGetId(result);
         if (idFromResult != null) {
-            return idFromResult;
+            return truncate(idFromResult);
         }
         if (args.length > 0 && args[0] != null) {
             String idFromFirstArg = tryGetId(args[0]);
-            return idFromFirstArg != null ? idFromFirstArg : args[0].toString();
+            if (idFromFirstArg != null) {
+                return truncate(idFromFirstArg);
+            }
+            // Parametre bir id degilse (ornegin Excel ice aktarmada MultipartFile)
+            // toString() cikti olarak anlamsiz, ustelik sutuna sigmayacak kadar
+            // uzun olabiliyor. Boyle durumda kimlik yazmiyoruz: denetim satirinin
+            // asil bilgisi zaten aciklama alaninda.
+            return null;
         }
-        return Arrays.toString(args);
+        return null;
+    }
+
+    /**
+     * Denetim kaydi yazilamazsa asil islem de geri alinirdi. Bir yonetici
+     * islemi, kimlik alani sutuna sigmadi diye basarisiz olmamali.
+     */
+    private String truncate(String value) {
+        if (value == null || value.length() <= MAX_ENTITY_ID_LENGTH) {
+            return value;
+        }
+        return value.substring(0, MAX_ENTITY_ID_LENGTH);
     }
 
     /**

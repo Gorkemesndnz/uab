@@ -8,12 +8,21 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface ExamRepository extends JpaRepository<Exam, UUID> {
 
     Optional<Exam> findByExamCode(String examCode);
+
+    /**
+     * Excel ice aktarmada kullanilir: dosyadaki tum sinav kodlari tek sorguda
+     * cekilir. Satir basina ayri sorgu atmak 20 bin satirlik dosyada 20 bin
+     * gidis-donus demekti.
+     */
+    List<Exam> findByExamCodeIn(Collection<String> examCodes);
 
     /**
      * Filtreli sinav sorgusu. search sinav adi ve kodunda birlikte aranir,

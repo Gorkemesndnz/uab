@@ -137,6 +137,36 @@ public class ExamResultService {
         return response;
     }
 
+    /**
+     * Excel ice aktarma icin toplu kayit.
+     *
+     * Neden ayri bir metot: {@link #create} her cagrisinda sinavi ve giris yapan
+     * yoneticiyi veritabanindan yeniden okuyor, ustelik @Audited her satir icin
+     * ayri bir denetim kaydi yaziyor. Tek tek cagrildiginda 2.000 satir icin
+     * 8.000 sorgu demekti. Burada sinav nesnesi ve yonetici id'si disaridan
+     * hazir geliyor, denetim kaydini da ice aktarma sonunda tek satirda
+     * ozetliyoruz (bkz. ExcelImportService).
+     *
+     * Mukerrer kontrolu cagiran tarafta (bellekte) yapiliyor; veritabanindaki
+     * benzersizlik kisiti yine son savunma hatti olarak duruyor.
+     */
+    public ExamResult createForImport(Exam exam, String candidateTcNo, String candidateFullName,
+                                      String status, String explanation, UUID adminId) {
+        ExamResult result = new ExamResult();
+        result.setExam(exam);
+        result.setCandidateTcNo(candidateTcNo);
+        result.setCandidateFullName(candidateFullName);
+        result.setStatus(status != null ? ResultStatus.valueOf(status) : ResultStatus.PENDING);
+        result.setExplanation(explanation);
+        result.setCreatedByAdminId(adminId);
+        return examResultRepository.save(result);
+    }
+
+    /** Excel ice aktarmada her satirda tekrar okumamak icin bir kez cagrilir. */
+    public UUID currentAdminId() {
+        return getCurrentAdminId();
+    }
+
     @Audited(action = "UPDATE", entityType = "ExamResult")
     public ExamResultResponse update(UUID id, ExamResultRequest request) {
         ExamResult result = findResultOrThrow(id);

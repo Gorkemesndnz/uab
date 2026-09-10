@@ -101,8 +101,8 @@ class AuditTcLeakIntegrationTest {
      */
     @Test
     void basariliGiris_denetimKaydinaAcikTcYazmaz() throws Exception {
-        // V2 ile gelen admin.
-        String govde = "{\"tcNo\":\"11111111111\",\"password\":\"admin123\"}";
+        // V2 ile gelen admin (bkz. README > Test Kullanicilari).
+        String govde = "{\"tcNo\":\"11111111111\",\"password\":\"111111111\"}";
 
         mockMvc().perform(post("/api/auth/login")
                 .contentType("application/json")

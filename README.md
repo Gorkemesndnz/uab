@@ -152,6 +152,50 @@ Sağ üstteki **Authorize** butonuna, `/api/auth/login`'den aldığın token'ı
 (başına `Bearer` yazmadan, sadece token'ın kendisini) yapıştırarak korumalı
 endpoint'leri doğrudan Swagger UI üzerinden deneyebilirsin.
 
+> Swagger üretimde **kapalıdır** — aşağıdaki üretim profiline bakın.
+
+## Üretime Alma
+
+Yukarıdaki adımlar geliştirme içindir. Üretimde uygulama **`prod` profiliyle**
+çalıştırılmalıdır:
+
+```bash
+java -jar backend.jar --spring.profiles.active=prod
+```
+
+Ortam değişkeniyle de verilebilir: `SPRING_PROFILES_ACTIVE=prod`
+
+**Profili açmayı unutmak, aşağıdaki korumaların hiçbirinin uygulanmaması
+demektir.** `prod` profili (`application-prod.yaml`) şunları değiştirir:
+
+| Ayar | Geliştirme | Üretim | Neden |
+|------|-----------|--------|-------|
+| `show-sql` | açık | **kapalı** | Sorgu metinleri tablo/sütun yapısını dışarı verir |
+| Swagger / OpenAPI | açık | **kapalı** | API'nin tamamını tek sayfada listeler |
+| Hibernate SQL log | debug | **info** | Sorgu parametrelerinde TC parmak izi geçebilir |
+| DB bilgileri | dosyada sabit | **ortam değişkeni** | Parola dosyada durmamalı |
+
+Üretimde ayrıca şu ortam değişkenleri **zorunludur** — tanımsızsa uygulama
+açılmaz (sessizce yerel veritabanına bağlanmasındansa hata vermesi tercih
+edildi):
+
+| Değişken | Açıklama |
+|----------|----------|
+| `DB_URL` | Veritabanı adresi (`jdbc:postgresql://sunucu:5432/veritabani`) |
+| `DB_USERNAME` | Veritabanı kullanıcısı |
+| `DB_PASSWORD` | Veritabanı parolası |
+| `JWT_SECRET` | Token imzalama anahtarı (en az 32 karakter) |
+| `TC_SEARCH_KEY` | TC arama anahtarı (Base64, 32 bayt) |
+| `TC_CIPHER_KEY` | TC şifreleme anahtarı (Base64, 32 bayt) |
+| `CORS_ALLOWED_ORIGINS` | Frontend'in gerçek adresi |
+
+`CORS_ALLOWED_ORIGINS` verilmezse `localhost:5173` varsayılır; üretimde bu
+neredeyse kesinlikle yanlıştır ve frontend backend'e bağlanamaz.
+
+> **Anahtarları yedekleyin.** `TC_SEARCH_KEY` ve `TC_CIPHER_KEY` kaybolursa
+> kayıtlı veriler okunamaz hale gelir: kimse giriş yapamaz ve saklanan TC
+> kimlik numaraları çözülemez.
+
 ## Test Kullanıcıları
 
 Register ekranı yok — sabit iki kullanıcı DB seed migration'ı ile önceden

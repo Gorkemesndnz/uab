@@ -1,0 +1,52 @@
+# Uretim profili.
+#
+# Nasil calisir: bu dosya application.yaml'i EZMEZ, uzerine biner. Yani
+# ortak ayarlar (multipart sinirlari, Flyway kodlamasi, JWT/kripto anahtar
+# tanimlari) application.yaml'da kalir; burada yalnizca uretimde FARKLI
+# olmasi gerekenler yazilidir.
+#
+# Devreye almak icin uygulamayi su sekilde baslatin:
+#   java -jar backend.jar --spring.profiles.active=prod
+# veya ortam degiskeniyle:
+#   SPRING_PROFILES_ACTIVE=prod
+#
+# Bu profil acik DEGILSE uygulama gelistirme ayarlariyla calisir (SQL
+# ciktisi acik, Swagger acik). Uretimde profili acmayi unutmak, asagida
+# kapatilan her seyi geri acmak demektir.
+
+spring:
+  datasource:
+    # Gelistirmede baglanti bilgileri application.yaml'da sabit yaziliydi;
+    # uretimde parolanin dosyada durmasi dogru degil. Uc deger de ortam
+    # degiskeninden gelir ve tanimli degilse uygulama acilmaz -- sessizce
+    # yerel veritabanina baglanmaktansa hata vermesi daha guvenli.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+  jpa:
+    # Gelistirmede her sorgu konsola yaziliyor (show-sql: true). Uretimde
+    # kapali: hem log'u gereksiz sisiriyor hem de sorgu metinleri uzerinden
+    # tablo/sutun yapisini disari veriyor.
+    show-sql: false
+
+springdoc:
+  # Swagger arayuzu ve OpenAPI tanimi API'nin tamamini -- her ucu, her
+  # parametreyi, her alan adini -- tek sayfada listeler. Gelistirirken
+  # faydali, uretimde saldirgana hazir yol haritasi. Ikisini de kapatiyoruz.
+  #
+  # Not: bu ayarlar ucu 404'e dusurur. SecurityConfig'de Swagger yollari
+  # permitAll olarak duruyor; orasi bilincli, cunku profil kapaliyken
+  # (gelistirme) arayuzun calismasi gerekiyor.
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  level:
+    # Gelistirmede Hibernate'in urettigi SQL'i gormek isteniyor; uretimde
+    # bu seviye INFO'ya cekiliyor ki sorgu ve parametreler log'a dusmesin.
+    # Parametreler onemli: bir WHERE kosulunda TC parmak izi gecebilir.
+    org.hibernate.SQL: info
+    org.hibernate.orm.jdbc.bind: info

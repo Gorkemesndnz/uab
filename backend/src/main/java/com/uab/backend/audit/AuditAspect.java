@@ -1,5 +1,6 @@
 package com.uab.backend.audit;
 
+import com.uab.backend.crypto.TcNoProtector;
 import jakarta.servlet.http.HttpServletRequest;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.AfterReturning;
@@ -106,12 +107,43 @@ public class AuditAspect {
         };
     }
 
+    /**
+     * Islemi yapan yoneticinin denetim kaydina yazilacak kimligi.
+     *
+     * SecurityContext'teki kullanici adi TC kimlik numarasidir ve buraya ACIK
+     * yazilmaz: audit_logs kalici bir tablo, her yonetici isleminde bir satir
+     * uretiyor. TC acik yazilsaydi asil tablodaki sifrelemenin anlami kalmaz,
+     * kimlik numaralari ayni veritabaninda sifresiz durur olurdu.
+     *
+     * Maskeli deger yoneticiyi ayirt etmeye yetiyor; "tam olarak kim" sorusu
+     * gerektiginde users tablosundaki parmak izi uzerinden cevaplanir.
+     */
     private String getCurrentUsername() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {
             return "SYSTEM";
         }
-        return authentication.getName();
+        return maskIfTcNo(authentication.getName());
+    }
+
+    /**
+     * Deger bir TC kimlik numarasi gorunumundeyse maskeler, degilse oldugu
+     * gibi birakir.
+     *
+     * Kosul bilincli olarak dar: gercek kullanicilar TC ile giris yapiyor,
+     * dolayisiyla korunmasi gereken durum bu. Testlerde ve ileride e-devlet
+     * disi bir kimlik kullanilirsa (servis hesabi, sistem kullanicisi) o
+     * degerler okunabilir kalmali -- hepsini yildizlamak denetim kaydini
+     * kimin yaptigi belirsiz hale getirirdi.
+     */
+    static String maskIfTcNo(String username) {
+        if (username == null || username.isBlank()) {
+            return "SYSTEM";
+        }
+        if (username.length() != 11 || !username.chars().allMatch(Character::isDigit)) {
+            return username;
+        }
+        return TcNoProtector.mask(username);
     }
 
     /**

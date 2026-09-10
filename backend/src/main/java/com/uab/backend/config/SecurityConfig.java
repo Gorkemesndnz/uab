@@ -55,6 +55,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // Giris ucu acik olmak zorunda: henuz token yok.
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // E-devlet donusu: henuz token yok, acik olmali.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/edevlet/login").permitAll()
                         // Cikis ucu ACIK DEGIL. Kimligi dogrulanmamis bir istegin
                         // iptal listesine kayit dusurebilmesi, saldirganin listeyi
                         // sisirmesine izin verirdi; ustelik iptal edilecek bir

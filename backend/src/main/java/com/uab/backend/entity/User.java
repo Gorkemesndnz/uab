@@ -33,6 +33,23 @@ public class User {
             @Column(nullable=false, length = 20)
             private Role role;
 
+            /**
+             * Hesabin hangi yoldan giris yapabilecegi.
+             *
+             * EDEVLET olan hesaplarda sifre dogrulamasi her halukarda
+             * reddedilir -- bos sifre denemesi dahil.
+             */
+            @Enumerated(EnumType.STRING)
+            @Column(name="login_method", nullable=false, length = 20)
+            private LoginMethod loginMethod = LoginMethod.PASSWORD;
+
+            /**
+             * Kayit e-devlet girisiyle kendiliginden mi acildi.
+             * Denetim acisindan onemli: bir hesabin nereden geldigi sorulabilmeli.
+             */
+            @Column(name="created_via_edevlet", nullable=false)
+            private boolean createdViaEdevlet = false;
+
             @Column(nullable=false)
             private boolean active=true;
 
@@ -102,6 +119,22 @@ public class User {
 
     public boolean isActive() {
         return active;
+    }
+
+    public LoginMethod getLoginMethod() {
+        return loginMethod;
+    }
+
+    public void setLoginMethod(LoginMethod loginMethod) {
+        this.loginMethod = loginMethod;
+    }
+
+    public boolean isCreatedViaEdevlet() {
+        return createdViaEdevlet;
+    }
+
+    public void setCreatedViaEdevlet(boolean createdViaEdevlet) {
+        this.createdViaEdevlet = createdViaEdevlet;
     }
 
     public void setActive(boolean active) {

@@ -1,6 +1,7 @@
 package com.uab.backend.exception;
 
 import com.uab.backend.dto.ErrorResponse;
+import com.uab.backend.edevlet.EDevletAuthenticationException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
@@ -81,6 +82,27 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ErrorResponse> handleInvalidCredentials(
             InvalidCredentialsException ex, HttpServletRequest request) {
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.UNAUTHORIZED.value());
+        body.setError(HttpStatus.UNAUTHORIZED.getReasonPhrase());
+        body.setMessage(ex.getMessage());
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+    }
+
+    /**
+     * E-devlet dogrulamasi basarisiz.
+     *
+     * 401 doner: sifreli giristeki basarisiz dogrulamayla ayni anlam.
+     * Mesaj EDevletAuthenticationException'dan geliyor ve o siniftaki
+     * kural geregi TC, dogrulama kodu ya da e-devlet'in ham yaniti icermez.
+     */
+    @ExceptionHandler(EDevletAuthenticationException.class)
+    public ResponseEntity<ErrorResponse> handleEDevletAuth(
+            EDevletAuthenticationException ex, HttpServletRequest request) {
 
         ErrorResponse body = new ErrorResponse();
         body.setStatus(HttpStatus.UNAUTHORIZED.value());

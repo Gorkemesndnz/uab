@@ -1,6 +1,12 @@
 package com.uab.backend.controller;
 
 import com.uab.backend.crypto.TcNoProtector;
+import com.uab.backend.edevlet.EDevletAuthenticationException;
+import com.uab.backend.edevlet.EDevletLoginService;
+import com.uab.backend.entity.LoginMethod;
+import com.uab.backend.entity.User;
+import com.uab.backend.repository.UserRepository;
+import com.uab.backend.dto.EDevletLoginRequest;
 import com.uab.backend.dto.LoginRequest;
 import com.uab.backend.dto.LoginResponse;
 import com.uab.backend.exception.InvalidCredentialsException;
@@ -34,19 +40,25 @@ public class AuthController {
     private final TcNoProtector tcNoProtector;
     private final ClientIpResolver clientIpResolver;
     private final TokenRevocationService tokenRevocationService;
+    private final EDevletLoginService eDevletLoginService;
+    private final UserRepository userRepository;
 
     public AuthController(AuthenticationManager authenticationManager,
                           JwtService jwtService,
                           LoginAttemptService loginAttemptService,
                           TcNoProtector tcNoProtector,
                           ClientIpResolver clientIpResolver,
-                          TokenRevocationService tokenRevocationService) {
+                          TokenRevocationService tokenRevocationService,
+                          EDevletLoginService eDevletLoginService,
+                          UserRepository userRepository) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.loginAttemptService = loginAttemptService;
         this.tcNoProtector = tcNoProtector;
         this.clientIpResolver = clientIpResolver;
         this.tokenRevocationService = tokenRevocationService;
+        this.eDevletLoginService = eDevletLoginService;
+        this.userRepository = userRepository;
     }
 
     @PostMapping("/login")
@@ -59,6 +71,24 @@ public class AuthController {
         if (loginAttemptService.isBlocked(hesapAnahtari, ip)) {
             throw new TooManyLoginAttemptsException(
                     kilitMesaji(loginAttemptService.remainingLock(hesapAnahtari, ip)));
+        }
+
+        // E-devlet hesaplari sifreyle giremez.
+        //
+        // Kontrol NEDEN BURADA: UserDetailsServiceImpl'e konsaydi token
+        // dogrulamasini da keserdi -- e-devletle giren kullanici hicbir
+        // korumali uca giremezdi. Orasi "bu kullanici kim" sorusunun
+        // cevabi; burasi ise "sifreyle girmeye calisiyor" durumunun ta
+        // kendisi. Kural, ait oldugu yolda duruyor.
+        //
+        // Bu hesaplarin password_hash sutununda BCrypt bicimine uymayan bir
+        // isaret deger var, yani dogrulama zaten basarisiz olurdu. Yine de
+        // acikca reddediyoruz: korumanin "hash eslesmiyor" gibi dolayli bir
+        // yan etkiye dayanmasi kirilgan olurdu -- ileride biri o sutunu
+        // doldurdugunda koruma sessizce kalkardi.
+        if (sadeceEdevletHesabi(request.getTcNo())) {
+            loginAttemptService.recordFailure(hesapAnahtari, ip);
+            throw new InvalidCredentialsException("TC no veya şifre hatalı");
         }
 
         Authentication authentication;
@@ -81,6 +111,57 @@ public class AuthController {
         String token = jwtService.generateToken(request.getTcNo(), role);
 
         return new LoginResponse(token, request.getTcNo(), role);
+    }
+
+    /**
+     * E-devlet ile giris.
+     *
+     * Sifreli giristen tek farki "sifre dogru mu" adiminin yerine
+     * "e-devlet ne diyor" adiminin gecmesi. Sonrasi ayni: ayni JWT, ayni
+     * rol, ayni oturum. Onceki asamalarda kurulan korumalar bu kapiyi da
+     * kapsar:
+     *
+     *   - Deneme siniri (Asama 2): IP bazinda burada da isliyor. Hesap
+     *     bazli sayac icin acik TC gerekiyor ve o, dogrulama bitene kadar
+     *     elimizde olmuyor; IP sayaci bu kapida asil korumayi zaten
+     *     sagliyor cunku saldirgan e-devlet'i atlatamadan buraya
+     *     ulasamiyor.
+     *   - Oturum iptali (Asama 3): uretilen token digerleriyle ayni
+     *     yoldan iptal edilebiliyor.
+     *
+     * Yanit govdesinde acik TC donuyor -- sifreli giristeki davranisin
+     * aynisi. Kullanici kendi TC'sini zaten biliyor; bu yeni bir sizinti
+     * degil, mevcut sozlesmenin surdurulmesi.
+     */
+    @PostMapping("/edevlet/login")
+    public LoginResponse edevletLogin(@RequestBody EDevletLoginRequest request,
+                                      HttpServletRequest httpRequest) {
+        String ip = clientIpResolver.resolve(httpRequest);
+
+        // Kilit kontrolu dogrulamadan ONCE: e-devlet ucuna yapilan
+        // otomatik denemeler de sayilmali. Hesap anahtari yok, cunku TC
+        // henuz bilinmiyor -- bu kapida IP sayaci calisiyor.
+        if (loginAttemptService.isBlocked(null, ip)) {
+            throw new TooManyLoginAttemptsException(
+                    kilitMesaji(loginAttemptService.remainingLock(null, ip)));
+        }
+
+        User user;
+        try {
+            user = eDevletLoginService.authenticate(request.getAuthorizationCode());
+        } catch (EDevletAuthenticationException ex) {
+            loginAttemptService.recordFailure(null, ip);
+            throw ex;
+        }
+
+        loginAttemptService.recordSuccess(null, ip);
+
+        // Acik TC yalnizca burada, token uretilirken kullaniliyor; bir
+        // alana ya da log'a dusmuyor.
+        String tcNo = tcNoProtector.decrypt(user.getTcCipher());
+        String role = "ROLE_" + user.getRole().name();
+
+        return new LoginResponse(jwtService.generateToken(tcNo, role), tcNo, role);
     }
 
     /**
@@ -124,6 +205,23 @@ public class AuthController {
         }
         String token = header.substring(7).trim();
         return token.isEmpty() ? null : token;
+    }
+
+    /**
+     * Hesap yalnizca e-devletle mi giriyor.
+     *
+     * Hata mesaji bilincli olarak sifre hatasiyla AYNI: "bu TC e-devlet
+     * hesabi" demek, saldirgana hangi TC'lerin sistemde kayitli oldugunu
+     * soylerdi. Kullanici numaralandirmasi (user enumeration) tam olarak
+     * budur ve giris ekraninda kacinilmasi gereken seydir.
+     */
+    private boolean sadeceEdevletHesabi(String tcNo) {
+        if (tcNo == null || tcNo.isBlank()) {
+            return false;
+        }
+        return userRepository.findByTcHash(tcNoProtector.searchHash(tcNo.trim()))
+                .map(user -> user.getLoginMethod() == LoginMethod.EDEVLET)
+                .orElse(false);
     }
 
     /**

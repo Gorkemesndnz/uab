@@ -260,6 +260,89 @@ unuttururdu, yani çıkış yapılmış bir token yeniden çalışır hale gelir
 > kayıtlı veriler okunamaz hale gelir: kimse giriş yapamaz ve saklanan TC
 > kimlik numaraları çözülemez.
 
+### E-devlet ile giriş
+
+> **DURUM: sınır katmanı hazır, gerçek entegrasyon bekliyor.**
+> E-devlet entegrasyon dokümanı elimizde olmadığı için gerçek doğrulama
+> çağrısı **yazılmadı**. Sınır çizildi; sınırın üzerindeki her şey
+> (TC koruması, kayıt açma, yetkilendirme, denetim) gerçek ve test edilmiş
+> durumda. Doküman geldiğinde tek bir sınıf yazılır.
+
+**Doküman geldiğinde ne yapılacak:** `EDevletAuthProvider` arayüzünün
+gerçek bir gerçekleştirimi yazılır ve `StubEDevletAuthProvider` silinir.
+Uygulamanın geri kalanı değişmez — arayüzün arkasında HTTP mi, OAuth2 mi,
+SAML mi olduğunu hiçbir yer bilmiyor.
+
+| Sınıf | Görev |
+|-------|-------|
+| `EDevletAuthProvider` | Sınır. Doğrulama kodunu kimliğe çevirir. **Değişecek tek yer.** |
+| `StubEDevletAuthProvider` | Geliştirme/test için sahte sağlayıcı. **Üretimde çalışmaz.** |
+| `EDevletLoginService` | Kimliği sistemdeki kullanıcıya bağlar, gerekirse kayıt açar |
+| `EDevletIdentity` | Doğrulanmış kimlik. `toString()` TC'yi maskeler |
+
+**Uç:** `POST /api/auth/edevlet/login` — gövde: `{"authorizationCode": "..."}`
+
+#### Sahte sağlayıcı üretimde çalışmaz
+
+İki katmanlı koruma var:
+1. `@Profile("!prod")` — prod profilinde bean hiç oluşmaz.
+2. Açılış kontrolü — prod profili aktifse **uygulama açılmaz**.
+
+İkincisi fazladan görünebilir ama bedeli yok, kazancı büyük: sahte
+doğrulayıcının üretimde çalışması, kimlik doğrulamanın tamamen ortadan
+kalkması demek olurdu — herkes istediği TC ile girerdi. Sessizce çalışan
+bir felaket yerine hiç açılmasın.
+
+Geliştirmede sahte kodun biçimi: `tc:ad:soyad` (örn. `12345678901:Ahmet:Yılmaz`).
+
+#### Kayıt ilk girişte açılır
+
+Aday sonuçları `exam_results` tablosuna yükleniyor, `users`'a değil. Yani
+e-devletle giren adayların çoğu sistemde kayıtlı olmayacak. E-devlet kimliği
+doğruladıysa kişi gerçektir; kaydı açmamak doğrulanmış bir kullanıcıyı
+dışarıda bırakmak olurdu. Sınavı olmayan biri girerse boş liste görür.
+
+Yeni kayıtlarda rol **her zaman** `CANDIDATE`. Dışarıdan gelen bir giriş
+asla yönetici hesabı oluşturamaz. Mevcut yönetici hesapları e-devlet
+yoluna geçirilmez — bir yöneticinin giriş yolunu dışarıdan gelen bir
+istekle değiştirebilmek, yetki yükseltmeye açık kapı bırakırdı.
+
+#### Adaylar şifreyle giremez
+
+E-devlet hesaplarının `login_method` alanı `EDEVLET`; şifre doğrulaması
+her hâlükârda reddedilir. `password_hash` sütununda ise BCrypt biçimine
+**uymayan** bir işaret değer durur, dolayısıyla hiçbir şifre — boş şifre
+dahil — eşleşemez.
+
+Sütunu `NULL`'a açmak yerine bu tercih edildi: `null`'ı "kontrol
+gerekmiyor" diye okuyan tek bir kod yolu bütün korumayı devre dışı
+bırakabilirdi. Böylece koruma iki katmanlı olur ve birinin unutulması
+diğerini düşürmez.
+
+Şifreyle giriş denemesi, hesap e-devlet hesabı olsa bile **şifre hatasıyla
+aynı** mesajı döner. "Bu TC e-devlet hesabı" demek, saldırgana hangi
+TC'lerin sistemde kayıtlı olduğunu söylerdi.
+
+#### TC bu kapıdan da sızmaz
+
+Yeni bir giriş yolu, TC'nin sisteme girdiği yeni bir kapı demek. Önceki
+aşamalarda kapatılan sızıntılar bu kapıdan geri gelmemeli:
+
+| Nokta | Önlem |
+|-------|-------|
+| Veritabanı | Yalnızca parmak izi + şifreli biçim yazılır; açık sütun yok |
+| Denetim kaydı | Maskeleme bu kapıda da geçerli (testle doğrulanıyor) |
+| Log satırları | TC maskeli geçer; `EDevletIdentity.toString()` de maskeler |
+| Hata mesajları | TC, doğrulama kodu ya da e-devlet'in ham yanıtı geçmez |
+| Doğrulama kodu | `EDevletLoginRequest.toString()` değeri yazmaz |
+
+Açık TC yalnızca `EDevletLoginService.authenticate()` içinde, tek bir
+metodun ömrü boyunca yaşar. Alan olarak saklanmaz, oturuma konmaz.
+
+Önceki aşamaların korumaları bu kapıda da işler: deneme sınırı (IP bazında)
+ve oturum iptali. Yeni bir kapı açıp eski korumaları es geçmek, üç
+aşamalık işi tek noktadan boşa çıkarırdı.
+
 ## Test Kullanıcıları
 
 Register ekranı yok — sabit iki kullanıcı DB seed migration'ı ile önceden

@@ -1,9 +1,14 @@
 package com.uab.backend.controller;
 
+import com.uab.backend.crypto.TcNoProtector;
 import com.uab.backend.dto.LoginRequest;
 import com.uab.backend.dto.LoginResponse;
 import com.uab.backend.exception.InvalidCredentialsException;
+import com.uab.backend.exception.TooManyLoginAttemptsException;
+import com.uab.backend.security.ClientIpResolver;
 import com.uab.backend.security.JwtService;
+import com.uab.backend.security.LoginAttemptService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -14,26 +19,49 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
+
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
+    private final LoginAttemptService loginAttemptService;
+    private final TcNoProtector tcNoProtector;
+    private final ClientIpResolver clientIpResolver;
 
-    public AuthController(AuthenticationManager authenticationManager, JwtService jwtService) {
+    public AuthController(AuthenticationManager authenticationManager,
+                          JwtService jwtService,
+                          LoginAttemptService loginAttemptService,
+                          TcNoProtector tcNoProtector,
+                          ClientIpResolver clientIpResolver) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
+        this.loginAttemptService = loginAttemptService;
+        this.tcNoProtector = tcNoProtector;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest request) {
+    public LoginResponse login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        String hesapAnahtari = hesapAnahtari(request.getTcNo());
+        String ip = clientIpResolver.resolve(httpRequest);
+
+        // Kilit kontrolu sifre DOGRULANMADAN once: kilitliyken dogru sifre
+        // girilmesi de kilidi asmamali, yoksa deneme sinirinin anlami kalmaz.
+        if (loginAttemptService.isBlocked(hesapAnahtari, ip)) {
+            throw new TooManyLoginAttemptsException(
+                    kilitMesaji(loginAttemptService.remainingLock(hesapAnahtari, ip)));
+        }
+
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.getTcNo(), request.getPassword())
             );
         } catch (BadCredentialsException ex) {
+            loginAttemptService.recordFailure(hesapAnahtari, ip);
             throw new InvalidCredentialsException("TC no veya şifre hatalı");
         }
 
@@ -42,8 +70,41 @@ public class AuthController {
                 .map(GrantedAuthority::getAuthority)
                 .orElseThrow(() -> new InvalidCredentialsException("Kullanıcının rolü bulunamadı"));
 
+        loginAttemptService.recordSuccess(hesapAnahtari, ip);
+
         String token = jwtService.generateToken(request.getTcNo(), role);
 
         return new LoginResponse(token, request.getTcNo(), role);
+    }
+
+    /**
+     * Sayacin anahtari olarak acik TC degil, arama parmak izi kullanilir.
+     *
+     * Sebep: bu deger bellekte bir Map'te duruyor ve bellek dokumu alinabilir.
+     * Veritabaninda ve denetim kaydinda TC'yi acik birakmamak icin ugrasip
+     * burada acik tutmak, korumada yeni bir delik acmak olurdu.
+     *
+     * TC bicimine uymayan girdiler (bos, harfli, eksik haneli) parmak izine
+     * cevrilmeden oldugu gibi kullanilir: bunlar zaten kimlik numarasi degil.
+     */
+    private String hesapAnahtari(String tcNo) {
+        if (tcNo == null || tcNo.isBlank()) {
+            return null;
+        }
+        String trimmed = tcNo.trim();
+        if (trimmed.length() != 11 || !trimmed.chars().allMatch(Character::isDigit)) {
+            return trimmed;
+        }
+        return tcNoProtector.searchHash(trimmed);
+    }
+
+    /**
+     * Kullaniciya ne kadar bekleyecegini soyler. Sure vermeseydik kullanici
+     * neyin degistigini anlamadan tekrar tekrar denerdi.
+     */
+    private String kilitMesaji(Duration kalan) {
+        long dakika = Math.max(1, kalan.toMinutes() + (kalan.toSecondsPart() > 0 ? 1 : 0));
+        return "Çok fazla hatalı giriş denemesi yapıldı. "
+                + "Lütfen " + dakika + " dakika sonra tekrar deneyin.";
     }
 }

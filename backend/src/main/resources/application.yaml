@@ -51,5 +51,28 @@ app:
     # Uretimde CORS_ALLOWED_ORIGINS ortam degiskeni ile ezilir.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
+  security:
+    login:
+      # Ard arda basarisiz giris denemesi sinirlari (bkz. LoginAttemptService).
+      # Denetim kaydi denemeleri goruyordu ama durdurmuyordu; bu ayarlar
+      # durduran tarafi olusturuyor.
+      #
+      # Hesap esigi dar: tek bir hesabi hedef alan denemeyi erken keser.
+      max-account-failures: ${LOGIN_MAX_ACCOUNT_FAILURES:5}
+      # IP esigi genis: ayni ofisten birden fazla kisi ayni adresten gorunur,
+      # dar tutulsaydi bir kisinin sifre unutmasi hepsini disarida birakirdi.
+      max-ip-failures: ${LOGIN_MAX_IP_FAILURES:20}
+      # Kilit gecici; sure dolunca kendiliginden acilir.
+      lock-minutes: ${LOGIN_LOCK_MINUTES:15}
+
+    # X-Forwarded-For basliginin okunacagi vekil sunucu adresleri.
+    #
+    # BOS BIRAKMAK GUVENLI VARSAYILANDIR: baslik istemci tarafindan
+    # uydurulabilir, vekil yokken ona guvenmek IP bazli kilidi tamamen
+    # atlanabilir kilardi. Uygulama bir vekil/yuk dengeleyici arkasinda
+    # calisiyorsa VEKILIN adresi buraya yazilmali, aksi halde butun
+    # istekler vekilin IP'sinden gelmis gorunur.
+    trusted-proxies: ${TRUSTED_PROXIES:}
+
 server:
   port: 8080

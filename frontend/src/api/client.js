@@ -37,6 +37,13 @@ export function errorMessage(error, fallback = 'Beklenmeyen bir hata oluştu') {
   if (error?.response?.status === 403) {
     return 'Bu işlem için yetkiniz yok'
   }
+  // Çok fazla hatalı giriş denemesi. Backend normalde ne kadar beklenmesi
+  // gerektiğini message alanında yazıyor (yukarıda yakalanır); bu satır
+  // o mesaj gelmezse kullanıcının "şifrem yanlış" sanıp denemeye devam
+  // etmesini önler.
+  if (error?.response?.status === 429) {
+    return 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen bir süre sonra tekrar deneyin.'
+  }
   if (error?.code === 'ERR_NETWORK') {
     return 'Sunucuya ulaşılamıyor. Backend çalışıyor mu?'
   }

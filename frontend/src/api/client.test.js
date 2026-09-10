@@ -41,6 +41,31 @@ describe('errorMessage', () => {
   })
 
   /**
+   * Cok fazla hatali giris denemesi (429).
+   *
+   * Bunun 401'den ayri bir metin olmasi onemli: kullanici "sifrem yanlis"
+   * sanip denemeye devam ederse kilit suresi hic dolmaz. Beklemesi
+   * gerektigini bilmeli.
+   */
+  it('mesajsiz 429 icin beklemesi gerektigini soyler', () => {
+    expect(errorMessage({ response: { status: 429, data: {} } })).toBe(
+      'Çok fazla hatalı giriş denemesi yapıldı. Lütfen bir süre sonra tekrar deneyin.',
+    )
+  })
+
+  /** Backend ne kadar beklenecegini yaziyorsa o mesaj kullanilmali. */
+  it('429 icin backend mesaji varsa onu gecirir', () => {
+    const error = {
+      response: {
+        status: 429,
+        data: { message: 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.' },
+      },
+    }
+
+    expect(errorMessage(error)).toContain('15 dakika')
+  })
+
+  /**
    * Backend kapaliyken axios ERR_NETWORK doner ve response hic olusmaz.
    * Kullanici "Beklenmeyen bir hata" yerine ne yapmasi gerektigini gormeli.
    */

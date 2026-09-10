@@ -1,7 +1,7 @@
 package com.uab.backend.audit;
 
 import com.uab.backend.crypto.TcNoProtector;
-import jakarta.servlet.http.HttpServletRequest;
+import com.uab.backend.security.ClientIpResolver;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.AfterReturning;
 import org.aspectj.lang.annotation.Aspect;
@@ -10,8 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.lang.reflect.Method;
 
@@ -26,13 +24,13 @@ public class AuditAspect {
 
     private static final Logger log = LoggerFactory.getLogger(AuditAspect.class);
 
-    /** Vekil sunucu arkasinda gercek istemci IP'si bu baslikta gelir. */
-    private static final String FORWARDED_HEADER = "X-Forwarded-For";
 
     private final AuditService auditService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AuditAspect(AuditService auditService) {
+    public AuditAspect(AuditService auditService, ClientIpResolver clientIpResolver) {
         this.auditService = auditService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @AfterReturning(pointcut = "@annotation(audited)", returning = "result")
@@ -49,7 +47,7 @@ public class AuditAspect {
                     audited.entityType(),
                     entityId,
                     buildDetail(audited, result),
-                    currentIpAddress()
+                    clientIpResolver.resolveCurrent()
             );
         } catch (RuntimeException e) {
             // Denetim kaydi yazilamadi diye yoneticinin asil islemi geri
@@ -146,22 +144,6 @@ public class AuditAspect {
         return TcNoProtector.mask(username);
     }
 
-    /**
-     * İsteği yapan istemcinin IP'si. Zamanlanmış görev gibi HTTP isteği
-     * olmayan bağlamlarda null döner; o durumda kayıtta IP tutulmaz.
-     */
-    private String currentIpAddress() {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
-            return null;
-        }
-        HttpServletRequest request = attributes.getRequest();
-        String forwarded = request.getHeader(FORWARDED_HEADER);
-        if (forwarded != null && !forwarded.isBlank()) {
-            // Baslik "istemci, vekil1, vekil2" seklinde zincir tutar; ilki gercek istemcidir.
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
-    }
 
     /** entity_id sutununun genisligi; uzun degerler burada kesilir. */
     private static final int MAX_ENTITY_ID_LENGTH = 100;

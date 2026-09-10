@@ -1,14 +1,12 @@
 package com.uab.backend.audit;
 
 import com.uab.backend.crypto.TcNoProtector;
-import jakarta.servlet.http.HttpServletRequest;
+import com.uab.backend.security.ClientIpResolver;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * Giris denemelerini denetim kaydina yazar.
@@ -35,10 +33,13 @@ public class AuthAuditEventListener {
 
     private final AuditService auditService;
     private final TcNoProtector tcNoProtector;
+    private final ClientIpResolver clientIpResolver;
 
-    public AuthAuditEventListener(AuditService auditService, TcNoProtector tcNoProtector) {
+    public AuthAuditEventListener(AuditService auditService, TcNoProtector tcNoProtector,
+                                  ClientIpResolver clientIpResolver) {
         this.auditService = auditService;
         this.tcNoProtector = tcNoProtector;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @EventListener
@@ -70,7 +71,7 @@ public class AuthAuditEventListener {
                 "User",
                 searchHashOrNull(tcNo),
                 detail,
-                getClientIp()
+                clientIpResolver.resolveCurrent()
         );
     }
 
@@ -102,15 +103,4 @@ public class AuthAuditEventListener {
         return tcNoProtector.searchHash(tcNo);
     }
 
-    private String getClientIp() {
-        ServletRequestAttributes attrs =
-                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-
-        if (attrs == null) {
-            return null;
-        }
-
-        HttpServletRequest request = attrs.getRequest();
-        return request.getRemoteAddr();
-    }
 }

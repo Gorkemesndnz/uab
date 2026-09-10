@@ -92,6 +92,27 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 
+    /**
+     * Ard arda cok fazla basarisiz giris denemesi.
+     *
+     * 401 degil 429 donuyor: istemci "sifreyi yanlis yazdim" ile "cok
+     * denedim, beklemem gerekiyor" durumlarini ayirt edebilmeli. Frontend
+     * de bu ikisine farkli mesaj gosteriyor.
+     */
+    @ExceptionHandler(TooManyLoginAttemptsException.class)
+    public ResponseEntity<ErrorResponse> handleTooManyLoginAttempts(
+            TooManyLoginAttemptsException ex, HttpServletRequest request) {
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+        body.setError(HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase());
+        body.setMessage(ex.getMessage());
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(body);
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(
             DataIntegrityViolationException ex, HttpServletRequest request) {

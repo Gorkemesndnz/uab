@@ -192,6 +192,37 @@ edildi):
 `CORS_ALLOWED_ORIGINS` verilmezse `localhost:5173` varsayılır; üretimde bu
 neredeyse kesinlikle yanlıştır ve frontend backend'e bağlanamaz.
 
+### Giriş deneme sınırı
+
+Ard arda başarısız giriş denemeleri sayılır ve eşiği aşan **geçici olarak**
+kilitlenir; süre dolunca kilit kendiliğinden açılır. İki ayrı sayaç çalışır:
+hesap bazında (tek bir hesabı hedef alan denemeler) ve IP bazında (tek
+kaynaktan çok sayıda farklı hesap denenmesi).
+
+| Değişken | Varsayılan | Açıklama |
+|----------|-----------|----------|
+| `LOGIN_MAX_ACCOUNT_FAILURES` | 5 | Bir hesap için üst üste hatalı deneme sınırı |
+| `LOGIN_MAX_IP_FAILURES` | 20 | Bir IP için hatalı deneme sınırı |
+| `LOGIN_LOCK_MINUTES` | 15 | Kilit süresi (dakika) |
+| `TRUSTED_PROXIES` | *(boş)* | `X-Forwarded-For` başlığının okunacağı vekil adresleri |
+
+Kilitli bir hesapta **doğru şifre de kabul edilmez** — aksi halde saldırgan
+şifreyi bulduğu anda kilidi aşardı.
+
+> **`TRUSTED_PROXIES` neden boş varsayılan:** `X-Forwarded-For` başlığı
+> istemci tarafından uydurulabilir. Vekil sunucu yokken bu başlığa güvenmek,
+> saldırganın her istekte başlığı değiştirerek IP sınırını tamamen atlaması
+> demektir. Uygulama bir vekil/yük dengeleyici **arkasındaysa** vekilin
+> adresi buraya yazılmalıdır; yazılmazsa bütün istekler vekilin IP'sinden
+> gelmiş görünür ve IP sayacı herkesi tek kovaya koyar.
+
+Sayaçlar **bellekte** tutulur: uygulama yeniden başlarsa sıfırlanır. Bu
+bilinçli bir tercih — kilit bilgisi kısa ömürlü ve her başarısız denemede
+veritabanına yazmak, saldırı anında en çok yükü en kötü zamanda bindirirdi.
+Uygulama birden fazla sunucuda çalıştırılacaksa her sunucunun kendi sayacı
+olacağı için eşik pratikte sunucu sayısıyla çarpılır; o durumda sayaçların
+paylaşılan bir depoya (Redis vb.) taşınması gerekir.
+
 > **Anahtarları yedekleyin.** `TC_SEARCH_KEY` ve `TC_CIPHER_KEY` kaybolursa
 > kayıtlı veriler okunamaz hale gelir: kimse giriş yapamaz ve saklanan TC
 > kimlik numaraları çözülemez.

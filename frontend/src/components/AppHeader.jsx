@@ -7,8 +7,19 @@ export default function AppHeader({ title }) {
   const { session, logout } = useAuth()
   const navigate = useNavigate()
 
-  const handleLogout = () => {
-    logout()
+  /**
+   * Yönlendirmeden ÖNCE logout()'u bekliyoruz.
+   *
+   * Beklemeseydik ekran hemen değişir, token'ı iptal eden istek yolda
+   * kalırdı; bileşen kaldırıldığında istek iptal olabilir ve token
+   * sunucuda geçerli kalırdı. Düğme çalışıyor görünür, asıl işi
+   * yapmazdı -- yani kapatmaya çalıştığımız açığın sessiz hâli.
+   *
+   * logout() kendi hatalarını yutuyor ve her hâlükârda yerel oturumu
+   * siliyor, dolayısıyla buranın ayrıca hata yakalamasına gerek yok.
+   */
+  const handleLogout = async () => {
+    await logout()
     navigate('/giris', { replace: true })
   }
 

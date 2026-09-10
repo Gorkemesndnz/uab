@@ -8,12 +8,15 @@ import com.uab.backend.exception.TooManyLoginAttemptsException;
 import com.uab.backend.security.ClientIpResolver;
 import com.uab.backend.security.JwtService;
 import com.uab.backend.security.LoginAttemptService;
+import com.uab.backend.security.TokenRevocationService;
 import jakarta.servlet.http.HttpServletRequest;
+import io.jsonwebtoken.JwtException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,17 +33,20 @@ public class AuthController {
     private final LoginAttemptService loginAttemptService;
     private final TcNoProtector tcNoProtector;
     private final ClientIpResolver clientIpResolver;
+    private final TokenRevocationService tokenRevocationService;
 
     public AuthController(AuthenticationManager authenticationManager,
                           JwtService jwtService,
                           LoginAttemptService loginAttemptService,
                           TcNoProtector tcNoProtector,
-                          ClientIpResolver clientIpResolver) {
+                          ClientIpResolver clientIpResolver,
+                          TokenRevocationService tokenRevocationService) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.loginAttemptService = loginAttemptService;
         this.tcNoProtector = tcNoProtector;
         this.clientIpResolver = clientIpResolver;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     @PostMapping("/login")
@@ -75,6 +81,49 @@ public class AuthController {
         String token = jwtService.generateToken(request.getTcNo(), role);
 
         return new LoginResponse(token, request.getTcNo(), role);
+    }
+
+    /**
+     * Cikis: token'i iptal listesine alir, boylece suresi dolmadan once de
+     * gecersiz hale gelir.
+     *
+     * ONCEKI DURUM: cikis tamamen istemci tarafindaydi -- token yalnizca
+     * tarayicidan siliniyordu, backend onu suresi dolana kadar (varsayilan
+     * 1 saat) kabul etmeye devam ediyordu. Token bir yerden ele gecmisse
+     * cikis yapmak saldirgani durdurmuyordu; kullanici korundugunu saniyordu.
+     *
+     * Iptal TOKEN bazinda, kullanici bazinda degil: telefonundan cikis yapan
+     * biri bilgisayarindaki oturumunun da dusmesini beklemez.
+     *
+     * 204 doner: silinecek bir sey yoktu ya da silindi, her iki durumda da
+     * sonuc ayni ve govdede soylenecek bir sey yok.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(HttpServletRequest httpRequest) {
+        String token = bearerToken(httpRequest);
+        if (token != null) {
+            // Bozuk ya da imzasi tutmayan token: iptal edilecek gecerli bir
+            // oturum yok demektir. Cikis istegi yine de basarili sayilir --
+            // kullanicinin ulasmak istedigi sonuc (oturum kapali) saglanmis
+            // durumda ve hata dondurmek cikis akisini bosuna zorlastirirdi.
+            try {
+                tokenRevocationService.revoke(
+                        jwtService.extractJti(token), jwtService.extractExpiration(token));
+            } catch (JwtException ignored) {
+                // Bilincli olarak yutuluyor; yukaridaki aciklamaya bakiniz.
+            }
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Authorization basligindan "Bearer " onekini ayiklar. */
+    private static String bearerToken(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        if (header == null || !header.startsWith("Bearer ")) {
+            return null;
+        }
+        String token = header.substring(7).trim();
+        return token.isEmpty() ? null : token;
     }
 
     /**

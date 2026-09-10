@@ -65,6 +65,12 @@ app:
       # Kilit gecici; sure dolunca kendiliginden acilir.
       lock-minutes: ${LOGIN_LOCK_MINUTES:15}
 
+    # Iptal edilmis token kayitlarinin temizlenme sikligi (ms).
+    #
+    # Saatte bir yeterli: kayitlar ancak token'in omru dolunca atilabilir
+    # hale geliyor, daha sik calistirmanin kazandiracagi bir sey yok.
+    token-cleanup-ms: ${TOKEN_CLEANUP_MS:3600000}
+
     # X-Forwarded-For basliginin okunacagi vekil sunucu adresleri.
     #
     # BOS BIRAKMAK GUVENLI VARSAYILANDIR: baslik istemci tarafindan

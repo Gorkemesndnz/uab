@@ -53,7 +53,13 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/**").permitAll()
+                        // Giris ucu acik olmak zorunda: henuz token yok.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // Cikis ucu ACIK DEGIL. Kimligi dogrulanmamis bir istegin
+                        // iptal listesine kayit dusurebilmesi, saldirganin listeyi
+                        // sisirmesine izin verirdi; ustelik iptal edilecek bir
+                        // oturumu olmayanin cikis yapacak bir seyi de yok.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/candidate/**").hasAuthority("ROLE_CANDIDATE")
                         .requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")

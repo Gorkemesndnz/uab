@@ -223,6 +223,39 @@ Uygulama birden fazla sunucuda çalıştırılacaksa her sunucunun kendi sayacı
 olacağı için eşik pratikte sunucu sayısıyla çarpılır; o durumda sayaçların
 paylaşılan bir depoya (Redis vb.) taşınması gerekir.
 
+### Oturum sonlandırma
+
+`POST /api/auth/logout` token'ı iptal listesine alır; o token süresi
+dolmadan da geçersiz hale gelir.
+
+Bu uç **kimlik doğrulaması ister**. Kimliği doğrulanmamış bir isteğin
+iptal listesine kayıt düşürebilmesi, saldırganın listeyi şişirmesine
+izin verirdi; üstelik iptal edilecek oturumu olmayanın çıkış yapacak bir
+şeyi de yok.
+
+İptal **token bazında**, kullanıcı bazında değil: telefonundan çıkış
+yapan biri bilgisayarındaki oturumunun da düşmesini beklemez.
+
+Listede token'ın kendisi değil, içine gömülü rastgele oturum kimliği
+(`jti`) durur. Token bir kimlik bilgisidir; kopyasını veritabanında
+tutmak, çalınabilecek şeyin bir örneğini daha üretmek olurdu. `jti`
+sızsa bile imzalı token olmadan hiçbir işe yaramaz.
+
+| Değişken | Varsayılan | Açıklama |
+|----------|-----------|----------|
+| `TOKEN_CLEANUP_MS` | 3600000 (1 saat) | Süresi geçmiş iptal kayıtlarının temizlenme sıklığı |
+
+Liste hem bellekte hem veritabanında tutulur. Bellekteki kopya hız için:
+iptal kontrolü her korumalı istekte yapılıyor, her seferinde veritabanına
+gitmek en sık çalışan yola bir sorgu eklerdi. Veritabanı ise kalıcı
+kaynak — bu olmadan uygulamanın yeniden başlaması bütün iptalleri
+unuttururdu, yani çıkış yapılmış bir token yeniden çalışır hale gelirdi.
+
+> **Not:** Giriş deneme sayacı bilinçli olarak yalnızca bellekte tutuluyor
+> (yukarı bakınız), burada ise veritabanı da var. Fark şu: sayacın
+> kaybolması en fazla saldırgana birkaç deneme hakkı verir; iptal
+> bilgisinin kaybolması ise iptal edilmiş token'ı yeniden geçerli kılar.
+
 > **Anahtarları yedekleyin.** `TC_SEARCH_KEY` ve `TC_CIPHER_KEY` kaybolursa
 > kayıtlı veriler okunamaz hale gelir: kimse giriş yapamaz ve saklanan TC
 > kimlik numaraları çözülemez.

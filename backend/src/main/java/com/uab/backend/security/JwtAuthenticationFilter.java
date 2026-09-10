@@ -25,10 +25,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserDetailsServiceImpl userDetailsService;
+    private final TokenRevocationService tokenRevocationService;
 
-    public JwtAuthenticationFilter(JwtService jwtService, UserDetailsServiceImpl userDetailsService) {
+    public JwtAuthenticationFilter(JwtService jwtService,
+                                   UserDetailsServiceImpl userDetailsService,
+                                   TokenRevocationService tokenRevocationService) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     @Override
@@ -50,6 +54,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         // AuthenticationEntryPoint devreye girip düzgün bir 401 döner (500 değil).
         try {
             String tcNo = jwtService.extractTcNo(token);
+
+            // Cikis yapilmis token buradan geri doner. Kontrol imza
+            // dogrulamasindan SONRA yapiliyor: imzasi tutmayan bir token
+            // zaten yukarida exception firlatir, dolayisiyla buraya yalnizca
+            // bizim urettigimiz token'lar gelir. Once bakilsaydi, saldirgan
+            // uydurdugu jti'lerle iptal listesini yoklayabilirdi.
+            if (tokenRevocationService.isRevoked(jwtService.extractJti(token))) {
+                log.debug("Iptal edilmis token ile istek reddedildi");
+                SecurityContextHolder.clearContext();
+                filterChain.doFilter(request, response);
+                return;
+            }
 
             if (tcNo != null && SecurityContextHolder.getContext().getAuthentication() == null
                     && jwtService.isTokenValid(token, tcNo)) {

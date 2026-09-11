@@ -31,7 +31,17 @@ spring:
 app:
   jwt:
     secret: ${JWT_SECRET}
-    expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+    # Erisim token'i: KISA omurlu ve yalnizca tarayicinin belleginde durur.
+    #
+    # 1 saatten 15 dakikaya indirildi. Kisaltmanin bedeli yok, cunku
+    # yenileme token'i sessizce yeni token aliyor -- kullanici hicbir sey
+    # fark etmiyor. Kazanc: calinan bir token'in ise yaradigi sure 1
+    # saatten 15 dakikaya iniyor.
+    expiration-ms: ${JWT_EXPIRATION_MS:900000}
+
+    # Yenileme token'i: UZUN omurlu ama tek ise yarar -- yeni erisim
+    # token'i almak. HttpOnly cerezde tasinir, JavaScript goremez.
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
   crypto:
     # TC kimlik numarasi korumasinin anahtarlari. Ikisi de Base64, ikisi de
     # zorunlu: tanimli degilse uygulama acilista hata verir. Sessizce zayif
@@ -52,6 +62,18 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
   security:
+    cookie:
+      # Cerez yalnizca HTTPS uzerinden gonderilsin.
+      #
+      # Gelistirmede KAPALI olmak zorunda: yerel ortam http://localhost
+      # uzerinden calisiyor ve bayrak acikken tarayici cerezi hic
+      # gondermez -- sessiz yenileme calismaz. Uretimde acilir
+      # (application-prod.yaml).
+      secure: ${COOKIE_SECURE:false}
+
+    # Suresi gecmis yenileme token'larinin temizlenme sikligi.
+    refresh-cleanup-ms: ${REFRESH_CLEANUP_MS:3600000}
+
     login:
       # Ard arda basarisiz giris denemesi sinirlari (bkz. LoginAttemptService).
       # Denetim kaydi denemeleri goruyordu ama durdurmuyordu; bu ayarlar

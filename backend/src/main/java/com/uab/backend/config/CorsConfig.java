@@ -35,6 +35,19 @@ public class CorsConfig {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
 
+        // Cerezlerin caprazyerden gonderilebilmesi icin SART.
+        //
+        // Yenileme token'i HttpOnly cerezde tasiniyor ve frontend
+        // (localhost:5173) ile backend (localhost:8080) farkli koken
+        // sayiliyor. Bu bayrak olmadan tarayici cerezi HIC gondermez --
+        // sessiz yenileme calismaz, kullanici 15 dakikada bir disari
+        // atilir.
+        //
+        // Guvenli olmasinin sebebi: allowedOrigins yukarida ACIK ACIK
+        // listeleniyor (yildiz DEGIL). Spring zaten yildiz ile
+        // allowCredentials birlikte kullanilmasini reddediyor.
+        configuration.setAllowCredentials(true);
+
         // Tarayıcının asıl istekten önce gönderdiği OPTIONS (preflight) sorusunun
         // cevabını 1 saat önbelleğe alsın -- her istekte tekrar sormasın.
         configuration.setMaxAge(3600L);

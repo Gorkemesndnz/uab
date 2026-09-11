@@ -14,6 +14,8 @@ import com.uab.backend.exception.TooManyLoginAttemptsException;
 import com.uab.backend.security.ClientIpResolver;
 import com.uab.backend.security.JwtService;
 import com.uab.backend.security.LoginAttemptService;
+import com.uab.backend.security.RefreshTokenCookie;
+import com.uab.backend.security.RefreshTokenService;
 import com.uab.backend.security.TokenRevocationService;
 import jakarta.servlet.http.HttpServletRequest;
 import io.jsonwebtoken.JwtException;
@@ -22,6 +24,8 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -42,6 +47,8 @@ public class AuthController {
     private final TokenRevocationService tokenRevocationService;
     private final EDevletLoginService eDevletLoginService;
     private final UserRepository userRepository;
+    private final RefreshTokenService refreshTokenService;
+    private final RefreshTokenCookie refreshTokenCookie;
 
     public AuthController(AuthenticationManager authenticationManager,
                           JwtService jwtService,
@@ -50,7 +57,9 @@ public class AuthController {
                           ClientIpResolver clientIpResolver,
                           TokenRevocationService tokenRevocationService,
                           EDevletLoginService eDevletLoginService,
-                          UserRepository userRepository) {
+                          UserRepository userRepository,
+                          RefreshTokenService refreshTokenService,
+                          RefreshTokenCookie refreshTokenCookie) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.loginAttemptService = loginAttemptService;
@@ -59,10 +68,13 @@ public class AuthController {
         this.tokenRevocationService = tokenRevocationService;
         this.eDevletLoginService = eDevletLoginService;
         this.userRepository = userRepository;
+        this.refreshTokenService = refreshTokenService;
+        this.refreshTokenCookie = refreshTokenCookie;
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request,
+                                               HttpServletRequest httpRequest) {
         String hesapAnahtari = hesapAnahtari(request.getTcNo());
         String ip = clientIpResolver.resolve(httpRequest);
 
@@ -110,7 +122,15 @@ public class AuthController {
 
         String token = jwtService.generateToken(request.getTcNo(), role);
 
-        return new LoginResponse(token, request.getTcNo(), role);
+        // Yenileme token'i cerezle gider; govdede DONMEZ.
+        //
+        // Govdede donseydi JavaScript onu okuyabilirdi ve HttpOnly
+        // cerezin butun anlami kalkardi -- 7 gunluk bir token'i
+        // calinabilir yere koymus olurduk.
+        User user = userRepository.findByTcHash(tcNoProtector.searchHash(request.getTcNo().trim()))
+                .orElseThrow(() -> new InvalidCredentialsException("TC no veya şifre hatalı"));
+
+        return tokenlaYanitla(new LoginResponse(token, request.getTcNo(), role), user.getId());
     }
 
     /**
@@ -134,8 +154,8 @@ public class AuthController {
      * degil, mevcut sozlesmenin surdurulmesi.
      */
     @PostMapping("/edevlet/login")
-    public LoginResponse edevletLogin(@RequestBody EDevletLoginRequest request,
-                                      HttpServletRequest httpRequest) {
+    public ResponseEntity<LoginResponse> edevletLogin(@RequestBody EDevletLoginRequest request,
+                                                      HttpServletRequest httpRequest) {
         String ip = clientIpResolver.resolve(httpRequest);
 
         // Kilit kontrolu dogrulamadan ONCE: e-devlet ucuna yapilan
@@ -161,7 +181,65 @@ public class AuthController {
         String tcNo = tcNoProtector.decrypt(user.getTcCipher());
         String role = "ROLE_" + user.getRole().name();
 
-        return new LoginResponse(jwtService.generateToken(tcNo, role), tcNo, role);
+        return tokenlaYanitla(
+                new LoginResponse(jwtService.generateToken(tcNo, role), tcNo, role),
+                user.getId());
+    }
+
+    /**
+     * Sessiz yenileme: cerezdeki yenileme token'iyla yeni bir erisim
+     * token'i uretir.
+     *
+     * NEDEN VAR: erisim token'i 15 dakika yasiyor ve yalnizca tarayicinin
+     * belleginde duruyor. Bu uc olmasaydi kullanici 15 dakikada bir --
+     * ve her sayfa yenilemesinde -- giris ekranina atilirdi.
+     *
+     * CEREZ GOVDEDE OKUNMAZ: token istegin govdesinde degil, tarayicinin
+     * otomatik gonderdigi HttpOnly cerezde gelir. Frontend onu hic
+     * gormez, gonderdiginin bile farkinda degildir.
+     *
+     * ROTASYON: her cagrida eski token tuketilir, yerine yenisi verilir.
+     * Kullanilmis bir token yeniden gelirse bu hirsizlik isareti sayilir
+     * ve oturum zincirinin tamami kapatilir (bkz. RefreshTokenService).
+     *
+     * 401 doner: cerez yok, suresi dolmus ya da iptal edilmis. Frontend
+     * bunu "giris ekranina don" olarak okur.
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<LoginResponse> refresh(HttpServletRequest httpRequest) {
+        String hamToken = refreshTokenCookie.oku(httpRequest).orElse(null);
+        if (hamToken == null) {
+            return ResponseEntity.status(401).build();
+        }
+
+        var sonucOpt = refreshTokenService.yenile(hamToken);
+        if (sonucOpt.isEmpty()) {
+            // Gecersiz token: cerezi de temizleyelim, yoksa tarayici her
+            // seferinde ayni olu token'i gondermeye devam eder.
+            return ResponseEntity.status(401)
+                    .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.sil().toString())
+                    .build();
+        }
+
+        var sonuc = sonucOpt.get();
+        User user = userRepository.findById(sonuc.userId()).orElse(null);
+        if (user == null) {
+            // Token gecerli ama kullanici silinmis.
+            return ResponseEntity.status(401)
+                    .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.sil().toString())
+                    .build();
+        }
+
+        String tcNo = tcNoProtector.decrypt(user.getTcCipher());
+        String role = "ROLE_" + user.getRole().name();
+        String erisimToken = jwtService.generateToken(tcNo, role);
+
+        ResponseCookie cerez = refreshTokenCookie.olustur(
+                sonuc.yeniToken(), refreshTokenService.tokenOmru());
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cerez.toString())
+                .body(new LoginResponse(erisimToken, tcNo, role));
     }
 
     /**
@@ -181,6 +259,13 @@ public class AuthController {
      */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(HttpServletRequest httpRequest) {
+        // Yenileme zincirini kapat: erisim token'ini iptal edip yenileme
+        // token'ini birakmak, cikisi anlamsiz kilardi -- saldirgan
+        // elindeki yenileme token'iyla hemen yeni bir erisim token'i
+        // alabilirdi.
+        refreshTokenCookie.oku(httpRequest)
+                .ifPresent(refreshTokenService::oturumuKapat);
+
         String token = bearerToken(httpRequest);
         if (token != null) {
             // Bozuk ya da imzasi tutmayan token: iptal edilecek gecerli bir
@@ -194,7 +279,24 @@ public class AuthController {
                 // Bilincli olarak yutuluyor; yukaridaki aciklamaya bakiniz.
             }
         }
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.sil().toString())
+                .build();
+    }
+
+    /**
+     * Giris yanitina yenileme cerezini ekler.
+     *
+     * Iki giris ucu de (sifreli ve e-devlet) buradan geciyor; cerez
+     * ayarlarinin tek yerde durmasi, birinde unutulmasini engelliyor.
+     */
+    private ResponseEntity<LoginResponse> tokenlaYanitla(LoginResponse govde, UUID userId) {
+        ResponseCookie cerez = refreshTokenCookie.olustur(
+                refreshTokenService.yeniOturum(userId), refreshTokenService.tokenOmru());
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cerez.toString())
+                .body(govde);
     }
 
     /** Authorization basligindan "Bearer " onekini ayiklar. */

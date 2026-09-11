@@ -295,6 +295,84 @@ kayıt temizlemek gerekirdi.
 > varsayar. HTTPS yokken bu başlık gönderilirse siteye hiç girilemez hale
 > gelir.
 
+### Oturum yenileme (refresh token)
+
+Erişim token'ı **15 dakika** yaşıyor. Tek başına bu kullanılamaz bir
+uygulama üretirdi — kullanıcı 15 dakikada bir dışarı atılırdı. İkinci bir
+token devreye giriyor.
+
+**Otel benzetmesi:** erişim token'ı oda anahtarı gibidir — kapıları açar,
+ama kısa ömürlüdür. Yenileme token'ı resepsiyon kartıdır — hiçbir kapıyı
+açmaz, sadece yeni oda anahtarı verdirir, ve 7 gün yaşar.
+
+| | Erişim token'ı | Yenileme token'ı |
+|---|---|---|
+| Nerede durur | **Yalnızca bellekte** (JS değişkeni) | HttpOnly çerez |
+| Ömrü | 15 dakika | 7 gün |
+| Ne yapar | Korumalı uçlara girer | Sadece yeni erişim token'ı alır |
+| Nereye gider | Her isteğe `Authorization` başlığında | Sadece `/api/auth/refresh` yoluna |
+| JavaScript okuyabilir mi | Evet (ama sekme kapanınca yok olur) | **Hayır** |
+
+**Erişim token'ı neden localStorage'da değil:** localStorage'ı JavaScript
+okuyabilir; sayfadaki herhangi bir XSS açığı token'ı doğrudan çalardı.
+Bellekteki değişken sekme kapanınca kaybolur, kalıcı kopya bırakmaz.
+Sayfa yenilendiğinde oturumun düşmemesi, çerezden sessizce yeni token
+alınmasıyla sağlanıyor.
+
+**Yenileme token'ı neden çerezde:** 7 günlük bir token'ı JavaScript'in
+okuyabileceği yere koymak korumayı tersine çevirirdi. `HttpOnly` çerezi
+JavaScript **hiç göremez** — XSS olsa bile okunamaz.
+
+**CSRF karşılığı:** çerez `SameSite=Strict` ile işaretli. Saldırganın
+sayfasından bizim yenileme ucumuza istek atılsa bile tarayıcı çerezi
+**eklemez**; o istek yeni token alamaz. `Path` kısıtı da çerezin her
+istekte değil, yalnızca `/api/auth/refresh` yolunda taşınmasını sağlıyor.
+
+#### Hırsızlık tespiti (rotasyon + zincir)
+
+Her yenilemede token **değişiyor**: eskisi `used_at` ile işaretleniyor,
+yenisi veriliyor. Kullanılmış bir token ikinci kez gelirse bu tek bir şey
+anlamına gelir — **birinde kopyası var.**
+
+O anda hangisinin hırsız olduğunu ayırt etmek mümkün değil (ikisi de aynı
+token'ı taşıyor). Bu yüzden `family_id` ile bağlı **bütün zincir**
+kapatılıyor: hem saldırgan hem gerçek kullanıcı dışarı atılıyor. Gerçek
+kullanıcı tekrar giriş yapar; saldırgan yapamaz.
+
+```
+giris     -> T1 verildi
+yenileme  -> T1 kullanildi, T2 verildi
+T1 tekrar -> HIRSIZLIK: zincirin tamami iptal          (401)
+T2 ile    -> zincir kapali oldugu icin bu da reddedilir (401)
+```
+
+Token'lar veritabanında **SHA-256 özeti** olarak duruyor, BCrypt ile
+değil. BCrypt şifreler için kasıtlı olarak yavaştır — çünkü şifreler kısa
+ve tahmin edilebilir. 256-bit rastgele bir token zaten kaba kuvvetle
+bulunamaz, ve yenileme her oturum döngüsünde çalışır.
+
+#### Eşzamanlı yenileme
+
+Rotasyon, aynı anda giden iki yenileme isteğini **kendi kendini yıkar**
+hale getirir: ikincisi artık kullanılmış token'ı taşır, backend bunu
+hırsızlık sayar, kullanıcı sebepsiz dışarı atılır. Frontend bu yüzden
+süren isteği bir `ref` içinde tutup eşzamanlı çağrıları **tek isteğe**
+indiriyor (`AuthContext > surenYenileme`).
+
+Bu tarayıcıda gerçekten yaşandı: React StrictMode açılış effect'ini iki
+kez çalıştırdığı için sayfa yenilemede iki `/refresh` gitti.
+
+| Değişken | Varsayılan | Açıklama |
+|----------|-----------|----------|
+| `JWT_EXPIRATION_MS` | `900000` (15 dk) | Erişim token'ı ömrü |
+| `JWT_REFRESH_EXPIRATION_MS` | `604800000` (7 gün) | Yenileme token'ı ömrü |
+| `COOKIE_SECURE` | `false` (üretimde `true`) | Çerez yalnızca HTTPS ile gitsin |
+| `REFRESH_CLEANUP_MS` | `3600000` (1 saat) | Süresi dolmuş kayıtların silinme aralığı |
+
+> **Ön koşul:** `COOKIE_SECURE=true` sitenin **gerçekten HTTPS ile
+> sunulduğunu** varsayar. HTTPS yokken tarayıcı çerezi hiç göndermez;
+> yenileme sessizce çalışmaz ve kullanıcı 15 dakikada bir dışarı atılır.
+
 ### E-devlet ile giriş
 
 > **DURUM: sınır katmanı hazır, gerçek entegrasyon bekliyor.**

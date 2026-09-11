@@ -9,15 +9,43 @@ import axios from 'axios'
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '',
   headers: { 'Content-Type': 'application/json' },
+
+  /**
+   * Çerezlerin isteğe eklenmesi için ŞART.
+   *
+   * Yenileme token'ı HttpOnly çerezde taşınıyor ve frontend (5173) ile
+   * backend (8080) farklı köken sayılıyor. Bu bayrak olmadan tarayıcı
+   * çerezi hiç göndermez -- sessiz yenileme çalışmaz, kullanıcı 15
+   * dakikada bir dışarı atılır.
+   */
+  withCredentials: true,
 })
 
-export const TOKEN_STORAGE_KEY = 'uab.token'
+/**
+ * Erişim token'ı SADECE BELLEKTE tutulur.
+ *
+ * Eskiden localStorage'daydı. Oradaki sorun: JavaScript onu okuyabilir,
+ * yani sayfadaki herhangi bir XSS açığı token'ı doğrudan çalabilirdi.
+ * Modül kapsamındaki bu değişken, sekme kapanınca ya da sayfa yenilenince
+ * kaybolur -- kalıcı bir kopya bırakmaz.
+ *
+ * Sayfa yenilendiğinde oturumun kaybolmaması, yenileme çerezinden yeni
+ * token alınmasıyla sağlanır (bkz. AuthContext > sessizYenile).
+ */
+let erisimTokeni = null
 
-// Her isteğe kayıtlı JWT'yi ekler.
+export function setAccessToken(token) {
+  erisimTokeni = token
+}
+
+export function getAccessToken() {
+  return erisimTokeni
+}
+
+// Her isteğe bellekteki token'ı ekler.
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY)
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  if (erisimTokeni) {
+    config.headers.Authorization = `Bearer ${erisimTokeni}`
   }
   return config
 })

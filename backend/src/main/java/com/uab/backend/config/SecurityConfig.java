@@ -118,6 +118,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         // E-devlet donusu: henuz token yok, acik olmali.
                         .requestMatchers(HttpMethod.POST, "/api/auth/edevlet/login").permitAll()
+                        // Yenileme ucu ACIK: henuz gecerli bir erisim
+                        // token'i yok -- zaten onu almaya geliyor. Kimlik
+                        // dogrulamasi cerezdeki yenileme token'iyla
+                        // yapiliyor, Authorization basligiyla degil.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/refresh").permitAll()
                         // Cikis ucu ACIK DEGIL. Kimligi dogrulanmamis bir istegin
                         // iptal listesine kayit dusurebilmesi, saldirganin listeyi
                         // sisirmesine izin verirdi; ustelik iptal edilecek bir

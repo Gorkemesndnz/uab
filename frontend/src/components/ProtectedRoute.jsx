@@ -6,8 +6,21 @@ import { useAuth } from '../auth/useAuth'
  * sayfalarına elle URL yazarak girmesini de engeller.
  */
 export default function ProtectedRoute({ children, requireAdmin = false }) {
-  const { session } = useAuth()
+  const { session, hazir } = useAuth()
   const location = useLocation()
+
+  /**
+   * Açılıştaki sessiz yenileme bitene kadar karar verme.
+   *
+   * Erişim token'ı artık yalnızca bellekte duruyor, yani sayfa
+   * yenilendiğinde kayboluyor ve çerezden yeniden alınıyor. O istek
+   * yoldayken `session` bir an için boş görünebilir; beklemeseydik
+   * oturumu açık olan kullanıcı giriş ekranına atılır, hemen ardından
+   * geri dönerdi -- ekran yanıp sönerdi.
+   */
+  if (!hazir) {
+    return null
+  }
 
   if (!session) {
     return <Navigate to="/giris" state={{ from: location }} replace />

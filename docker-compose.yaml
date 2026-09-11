@@ -1,3 +1,12 @@
+# Proje adi SABIT tutuluyor.
+#
+# Verilmezse Compose proje adini bulundugu klasorun adindan turetir. Bu
+# depo git worktree'leriyle calisiyor ve her worktree klasorunun adi farkli
+# oluyor; yani proje adi -- ve onunla birlikte volume adi -- dala gore
+# degisiyordu. Sonuc: her worktree'de ayri bir veritabani olusuyor ve
+# "veritabanim nereye gitti" sorusuna yol aciyordu.
+name: uab
+
 services:
   postgres:
     image: postgres:16

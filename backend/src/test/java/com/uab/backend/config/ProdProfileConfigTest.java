@@ -97,6 +97,26 @@ class ProdProfileConfigTest {
     }
 
     /**
+     * HSTS (Strict-Transport-Security) yalnizca uretimde acilmali.
+     *
+     * Ne yapar: tarayiciya "bu adrese bundan sonra sadece HTTPS ile gel"
+     * der ve bunu HATIRLAR. Araya girip baglantiyi HTTP'ye dusurmeye
+     * calisan bir saldirgani, kullanici hicbir sey fark etmeden engeller.
+     *
+     * NEDEN GELISTIRMEDE KAPALI: tarayici bu emri localhost icin de
+     * hatirlar. Bir kez gonderilirse http://localhost artik acilmaz ve
+     * geri almak icin tarayici ayarlarindan kayit temizlemek gerekir.
+     * Yani gelistirmede acilan bir HSTS, ekipteki herkesin yerel ortamini
+     * bozar -- ustelik sebebi anlasilmasi zor bir sekilde.
+     */
+    @Test
+    void uretimde_hstsAcik() throws Exception {
+        assertThat(deger("app.security.headers.hsts-enabled"))
+                .as("Uretimde HSTS acik olmali")
+                .isEqualTo(true);
+    }
+
+    /**
      * Profil dosyasi var olsa bile Spring onu kendiliginden okumaz; ancak
      * "prod" profili acikken devreye girer. Bu testin kendisi bir hatirlatma:
      * uretimde SPRING_PROFILES_ACTIVE=prod verilmezse yukaridaki ayarlarin

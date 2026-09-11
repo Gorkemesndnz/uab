@@ -260,6 +260,41 @@ unuttururdu, yani çıkış yapılmış bir token yeniden çalışır hale gelir
 > kayıtlı veriler okunamaz hale gelir: kimse giriş yapamaz ve saklanan TC
 > kimlik numaraları çözülemez.
 
+### Güvenlik başlıkları
+
+Backend her yanıta bir dizi başlık ekler. Bunların ortak özelliği: kodu
+değiştirmezler, **tarayıcıya "şu davranışa izin verme" derler.** Yani bir
+açığı kapatmazlar, açığın sömürülme yolunu kapatırlar.
+
+| Başlık | Değer | Neyi engeller |
+|--------|-------|---------------|
+| `X-Frame-Options` | `DENY` | Panelin başka bir sayfanın çerçevesine gömülmesi |
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | Aynı korumanın modern karşılığı + API yanıtından kaynak yüklenmesi |
+| `X-Content-Type-Options` | `nosniff` | Tarayıcının içerik türünü kendi tahmin etmesi |
+| `Referrer-Policy` | `no-referrer` | Dış siteye gidilirken adresimizin sızması |
+| `Strict-Transport-Security` | **yalnızca üretimde** | Bağlantının HTTP'ye düşürülmesi |
+
+**Çerçeve koruması neden önemli:** yönetici paneli saldırganın sayfasında
+görünmez bir çerçeveye gömülebilseydi, kullanıcıya "buraya tıkla" dedirtip
+aslında bizim panelimizdeki bir düğmeye — kendi oturumuyla, kendi
+yetkisiyle — bastırabilirdi. Buna tıklama hırsızlığı deniyor. Hem eski
+başlığı hem CSP karşılığını gönderiyoruz; eski tarayıcılar CSP'yi, yeni
+tarayıcılar eski başlığı yok sayabiliyor.
+
+**HSTS neden sadece üretimde:** bu başlık tarayıcıya "bu adrese bundan
+sonra sadece HTTPS ile gel" der ve bunu **hatırlar**. Geliştirmede
+gönderilseydi tarayıcı `localhost`'u kalıcı olarak HTTPS'e zorlardı;
+`http://localhost` bir daha açılmaz, geri almak için tarayıcı ayarlarından
+kayıt temizlemek gerekirdi.
+
+| Değişken | Varsayılan | Açıklama |
+|----------|-----------|----------|
+| `app.security.headers.hsts-enabled` | `false` (üretimde `true`) | HSTS başlığını açar |
+
+> **Ön koşul:** HSTS, sitenin üretimde **gerçekten HTTPS ile sunulduğunu**
+> varsayar. HTTPS yokken bu başlık gönderilirse siteye hiç girilemez hale
+> gelir.
+
 ### E-devlet ile giriş
 
 > **DURUM: sınır katmanı hazır, gerçek entegrasyon bekliyor.**

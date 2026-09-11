@@ -3,6 +3,7 @@ package com.uab.backend.config;
 import com.uab.backend.security.JwtAccessDeniedHandler;
 import com.uab.backend.security.JwtAuthenticationEntryPoint;
 import com.uab.backend.security.JwtAuthenticationFilter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -15,6 +16,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfigurationSource;
 
 @Configuration
@@ -24,6 +26,16 @@ public class SecurityConfig {
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
     private final CorsConfigurationSource corsConfigurationSource;
+
+    /**
+     * HSTS yalnizca uretimde acilir (application-prod.yaml).
+     *
+     * Gelistirmede acik olsaydi tarayici localhost'u KALICI olarak HTTPS'e
+     * zorlardi; http://localhost bir daha acilmaz ve geri almak icin
+     * tarayici ayarlarindan kayit silmek gerekirdi.
+     */
+    @Value("${app.security.headers.hsts-enabled:false}")
+    private boolean hstsEnabled;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                            JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint,
@@ -50,6 +62,55 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .csrf(AbstractHttpConfigurer::disable)
+                // Tarayiciya gonderilen guvenlik basliklari.
+                //
+                // Bunlarin ortak ozelligi: hicbiri kodumuzu degistirmiyor,
+                // tarayiciya "su davranisa izin verme" diyor. Yani bir
+                // acigi kapatmiyorlar, acigin somurulme yolunu kapatiyorlar.
+                // Maliyeti sifira yakin oldugu icin en siki degerleri
+                // seciyoruz; gevsetmek gerekirse sebebi buraya yazilmali.
+                .headers(headers -> headers
+                        // Tiklama hirsizligi (clickjacking): panelimiz
+                        // saldirganin sayfasinda gorunmez bir cerceveye
+                        // gomulup, kullaniciya farkinda olmadan kendi
+                        // yetkisiyle dugmeye bastirilabilirdi. DENY = hicbir
+                        // yerde cerceveye girme.
+                        .frameOptions(frame -> frame.deny())
+                        // Tarayici icerik turunu kendi tahmin etmesin.
+                        // Tahmin etseydi JSON donduren bir uctan gelen
+                        // icerigi "HTML olabilir" diye yorumlayip
+                        // icindekini calistirabilirdi.
+                        .contentTypeOptions(ctp -> {})
+                        // Baska siteye gidildiginde adresimizi sizdirma.
+                        // Adres satirinda TC yok, ama hangi panelde hangi
+                        // kaydin uzerinde oldugumuz da disari cikmasin.
+                        .referrerPolicy(referrer -> referrer.policy(
+                                ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        // CSP: frame-ancestors, X-Frame-Options'in modern
+                        // karsiligi -- ikisini birden gonderiyoruz cunku
+                        // eski tarayicilar CSP'yi, yeni tarayicilar
+                        // X-Frame-Options'i yok sayabiliyor.
+                        //
+                        // default-src 'none': burasi bir API; yanitlarinin
+                        // hicbir kaynak (script, stil, resim) yuklemesi
+                        // gerekmiyor. Frontend ayri sunuluyor, bu politika
+                        // ona uygulanmiyor.
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'none'; frame-ancestors 'none'"))
+                        // HSTS: yalnizca uretimde. Sebep icin alanin
+                        // uzerindeki nota bakin.
+                        //
+                        // Spring bu basligi varsayilan olarak ACIK getirir,
+                        // bu yuzden gelistirmede ACIKCA kapatmak gerekiyor;
+                        // "eklemezsek gonderilmez" degil, tersi.
+                        .httpStrictTransportSecurity(hsts -> {
+                            if (hstsEnabled) {
+                                hsts.includeSubDomains(true).maxAgeInSeconds(31536000);
+                            } else {
+                                hsts.disable();
+                            }
+                        })
+                )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()

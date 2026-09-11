@@ -50,3 +50,19 @@ logging:
     # Parametreler onemli: bir WHERE kosulunda TC parmak izi gecebilir.
     org.hibernate.SQL: info
     org.hibernate.orm.jdbc.bind: info
+
+app:
+  security:
+    headers:
+      # HSTS: tarayiciya "bu adrese bundan sonra sadece HTTPS ile gel" der
+      # ve bunu HATIRLAR. Araya girip baglantiyi HTTP'ye dusurmeye calisan
+      # bir saldirgani kullanici fark etmeden engeller.
+      #
+      # YALNIZCA URETIMDE aciktir. Gelistirmede acilsaydi tarayici
+      # localhost'u kalici olarak HTTPS'e zorlardi; http://localhost bir
+      # daha acilmaz ve geri almak icin tarayici ayarlarindan kayit
+      # temizlemek gerekirdi.
+      #
+      # ONKOSUL: uretimde sitenin GERCEKTEN HTTPS ile sunuluyor olmasi.
+      # HTTPS yokken bu baslik gonderilirse siteye hic girilemez hale gelir.
+      hsts-enabled: true

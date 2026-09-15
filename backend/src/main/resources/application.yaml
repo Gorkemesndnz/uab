@@ -87,6 +87,34 @@ app:
       # Kilit gecici; sure dolunca kendiliginden acilir.
       lock-minutes: ${LOGIN_LOCK_MINUTES:15}
 
+    # Yetkili cagrilarin HIZ siniri (bkz. RateLimitService).
+    #
+    # Yukaridaki giris siniriyla karistirilmamali: o, KIM OLDUGUNU
+    # BILMEDIGIMIZ basarisiz denemeleri sayiyor. Bu ise kimligi dogrulanmis,
+    # yetkisi olan cagrilari sayiyor. Kapattigi acik farkli: bir yonetici
+    # oturumu ele gecerse saldirgan o yetkiyle butun TC'leri tek tek disari
+    # cikarabilir; yetki gecerli oldugu icin baska hicbir katman durdurmaz.
+    rate-limit:
+      # TC acma ucu, dakikada. Yonetici panelde tek tek tikliyor; dakikada
+      # 60 tiklama elle yapilabilecegin cok uzerinde, yani normal kullanimi
+      # engellemez. Buna karsilik veritabanini bosaltmak isteyen bir script'i
+      # saatler suren bir ise cevirir.
+      tc-reveal-per-minute: ${RATE_LIMIT_TC_REVEAL_PER_MINUTE:60}
+      # Excel ice aktarma, saatte. Buradaki tehdit veri sizdirma degil
+      # KAYNAK TUKETME: her istek 5 MB dosya + 10.000 satira kadar isleme
+      # (bkz. ExcelImportService.MAX_ROWS).
+      #
+      # NEDEN 30 (once 10 yazmistim, dusuktu): ice aktarma tek seferlik bir
+      # is degil. Yonetici dosyayi yukluyor, donen satir hatalarini goruyor,
+      # tabloyu duzeltip tekrar yukluyor. Tek bir dosya icin bu dongu bes
+      # alti denemeyi rahat buluyor; ust uste iki uc sinav girilen bir
+      # ogleden sonra 10 sinirina takilirdi. Yani koruma, korumasi gereken
+      # insani bir saat boyunca disarida birakirdi.
+      #
+      # 30 ile en kotu durum hala sinirli: saatte 150 MB / 300.000 satir.
+      # Kaynak tuketme engellenmis oluyor, normal is engellenmiyor.
+      excel-import-per-hour: ${RATE_LIMIT_EXCEL_IMPORT_PER_HOUR:30}
+
     # Iptal edilmis token kayitlarinin temizlenme sikligi (ms).
     #
     # Saatte bir yeterli: kayitlar ancak token'in omru dolunca atilabilir

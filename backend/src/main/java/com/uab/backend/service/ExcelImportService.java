@@ -10,6 +10,7 @@ import com.uab.backend.entity.ResultStatus;
 import com.uab.backend.exception.ExcelImportException;
 import com.uab.backend.repository.ExamRepository;
 import com.uab.backend.repository.ExamResultRepository;
+import com.uab.backend.security.RateLimitService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import org.apache.poi.EmptyFileException;
@@ -20,10 +21,13 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,21 +66,57 @@ public class ExcelImportService {
     private final ExamResultRepository examResultRepository;
     private final TcNoProtector tcNoProtector;
     private final Validator validator;
+    private final RateLimitService rateLimitService;
+
+    /**
+     * Ice aktarmanin saatlik siniri.
+     *
+     * BURADAKI TEHDIT FARKLI: TC acma ucunda derdimiz veri sizdirmaktı;
+     * burada KAYNAK TUKETME. Her istek 5 MB'a kadar dosya + 10.000 satira
+     * kadar isleme demek. Art arda gonderilirse sunucu baska hicbir isi
+     * yapamaz hale gelir.
+     *
+     * NEDEN SAATTE 10: gercek kullanimda yonetici gunde birkac kez dosya
+     * yukluyor; arka arkaya on kez yuklemek zaten olagandisi. Esik, o
+     * olagandisi durumu bile rahatca karsilayacak kadar genis.
+     */
+    private final int iceAktarmaLimiti;
+    private static final Duration ICE_AKTARMA_PENCERESI = Duration.ofHours(1);
 
     public ExcelImportService(ExamResultService examResultService,
                               ExamRepository examRepository,
                               ExamResultRepository examResultRepository,
                               Validator validator,
-                              TcNoProtector tcNoProtector) {
+                              TcNoProtector tcNoProtector,
+                              RateLimitService rateLimitService,
+                              @Value("${app.security.rate-limit.excel-import-per-hour:10}") int iceAktarmaLimiti) {
         this.examResultService = examResultService;
         this.examRepository = examRepository;
         this.examResultRepository = examResultRepository;
         this.validator = validator;
         this.tcNoProtector = tcNoProtector;
+        this.rateLimitService = rateLimitService;
+        this.iceAktarmaLimiti = iceAktarmaLimiti;
     }
 
     @Audited(action = "IMPORT", entityType = "ExamResult")
     public ExcelImportResponse importExamResults(MultipartFile file) {
+        /*
+         * Sinir, dosyaya DOKUNMADAN once. ExcelFileGuard bile dosyayi
+         * okumaya basliyor; sinira takilacak bir istegin o isi yapmasinin
+         * anlami yok.
+         */
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        String kullanici = auth == null ? null : auth.getName();
+        rateLimitService.kontrolEt(
+                // Duz birlestirme degil: kullanici null oldugunda anahtar
+                // "...:null" METNINE donusur ve kimligi cikarilamayan butun
+                // cagrilar tek ortak kovaya duserdi.
+                kullanici == null ? null : "excel-ice-aktarma:" + kullanici,
+                iceAktarmaLimiti,
+                ICE_AKTARMA_PENCERESI,
+                "Çok fazla içe aktarma isteği yapıldı. Lütfen bir süre sonra tekrar deneyin.");
+
         ExcelFileGuard.validate(file);
 
         List<ExcelImportRowError> errors = new ArrayList<>();

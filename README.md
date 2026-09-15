@@ -223,6 +223,66 @@ Uygulama birden fazla sunucuda çalıştırılacaksa her sunucunun kendi sayacı
 olacağı için eşik pratikte sunucu sayısıyla çarpılır; o durumda sayaçların
 paylaşılan bir depoya (Redis vb.) taşınması gerekir.
 
+### Hız sınırı (yetkili çağrılar)
+
+Yukarıdaki giriş sınırıyla **karıştırılmamalı.** O, kim olduğunu
+bilmediğimiz *başarısız* denemeleri sayıyor. Bu ise kimliği doğrulanmış,
+**yetkisi olan** çağrıları sayıyor — ölçtüğü şey yetkinin *kullanım hızı*.
+
+**Hangi açığı kapatıyor:** hassas uçlar zaten `ROLE_ADMIN` istiyor, yani
+dışarıdan gelen biri giremiyor. Kapatılan açık bu değil. Senaryo şu: bir
+yönetici oturumu **ele geçerse** (açık bırakılmış bilgisayar, oltalama,
+çalınmış token) saldırgan TC açma ucunu döngüye sokup bütün kimlik
+numaralarını tek tek dışarı çıkarabilir. Yetkisi "geçerli" olduğu için ne
+kimlik doğrulama ne yetkilendirme onu durdurur — ikisi de *"bu kişi yetkili
+mi"* diye soruyor, *"bu hızda çalışması normal mi"* diye sormuyor.
+
+Denetim kaydı bu çağrıların hepsini görüyor ama **durdurmuyor** — olay
+bittikten sonra okunacak bir kayıt bırakıyor. Hız sınırı, kaydın görmekle
+yetindiği şeyi kesen katman.
+
+İkinci fayda **içeriden sızıntı**: yetkisi gerçekten olan bir yönetici de
+veriyi toplu çekmeye kalkabilir. "On dakikada dört bin TC açmak" işin
+normal akışı değil.
+
+| Uç | Varsayılan sınır | Neyi engelliyor |
+|----|------------------|-----------------|
+| `GET /api/admin/exam-results/{id}/tc-no` | dakikada 60 | Çalınmış oturumla toplu TC çekme |
+| `POST /api/admin/exam-results/import` | saatte 30 | Kaynak tüketme (5 MB × 10.000 satır) |
+
+| Değişken | Varsayılan | Açıklama |
+|----------|-----------|----------|
+| `RATE_LIMIT_TC_REVEAL_PER_MINUTE` | 60 | TC açma ucu, dakikada |
+| `RATE_LIMIT_EXCEL_IMPORT_PER_HOUR` | 30 | Excel içe aktarma, saatte |
+
+**İçe aktarma sınırı neden 30:** ilk yazdığımda 10 koymuştum, düşüktü.
+İçe aktarma tek seferlik bir iş değil: yönetici dosyayı yüklüyor, dönen
+satır hatalarını görüyor, tabloyu düzeltip tekrar yüklüyor. Tek bir dosya
+için bu döngü beş altı denemeyi rahat buluyor; üst üste iki üç sınav
+girilen bir öğleden sonra 10 sınırına takılırdı — yani koruma, koruması
+gereken insanı bir saat boyunca dışarıda bırakırdı. 30 ile en kötü durum
+hâlâ sınırlı: saatte 150 MB / 300.000 satır.
+
+**Eşikler neden bu kadar geniş:** yönetici panelde bir kaydın TC'sini
+görmek için tek tek tıklıyor. Dakikada 60 tıklama, gerçek bir insanın elle
+yapabileceğinin çok üzerinde — yani normal kullanımı hiç engellemiyor.
+Buna karşılık veritabanını boşaltmak isteyen bir script'i saatler süren bir
+işe çevirir; o süre içinde denetim kaydındaki `VIEW_TC` yığılması fark
+edilebilir hale gelir.
+
+**Sınır kullanıcı bazında, IP bazında değil.** Buradaki tehdit "dışarıdan
+gelen yabancı" değil, ele geçmiş ya da kötüye kullanılan bir *yönetici
+oturumu*. Aynı kurumda çalışan yöneticiler tek bir dış IP'nin arkasından
+görünebilir; IP'ye göre sınırlasaydık birinin yoğun çalışması diğerlerini
+de kilitlerdi.
+
+**Sınır yetkilendirmenin yerini almaz.** Yetkisiz istek 401/403 alır, 429
+değil — karışsaydı saldırgan "durum kodu 429, demek ki yetkim var" diye
+yanlış bilgi edinirdi.
+
+Sayaçlar giriş sınırındaki gibi **bellekte** ve aynı ölçekleme sınırı
+geçerli: birden fazla sunucuda eşik sunucu sayısıyla çarpılır.
+
 ### Oturum sonlandırma
 
 `POST /api/auth/logout` token'ı iptal listesine alır; o token süresi

@@ -16,6 +16,8 @@ import com.uab.backend.repository.ExamRepository;
 import com.uab.backend.repository.ExamResultRepository;
 import com.uab.backend.dto.PagedResponse;
 import com.uab.backend.repository.UserRepository;
+import com.uab.backend.security.RateLimitService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +25,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,14 +37,32 @@ public class ExamResultService {
     private final ExamRepository examRepository;
     private final UserRepository userRepository;
     private final TcNoProtector tcNoProtector;
+    private final RateLimitService rateLimitService;
 
     public ExamResultService(ExamResultRepository examResultRepository, ExamRepository examRepository,
-                              UserRepository userRepository, TcNoProtector tcNoProtector) {
+                              UserRepository userRepository, TcNoProtector tcNoProtector,
+                              RateLimitService rateLimitService,
+                              @Value("${app.security.rate-limit.tc-reveal-per-minute:60}") int tcAcmaLimiti) {
         this.examResultRepository = examResultRepository;
         this.examRepository = examRepository;
         this.userRepository = userRepository;
         this.tcNoProtector = tcNoProtector;
+        this.rateLimitService = rateLimitService;
+        this.tcAcmaLimiti = tcAcmaLimiti;
     }
+
+    /**
+     * TC acma ucunun dakikalik siniri.
+     *
+     * NEDEN 60: panelde yonetici bir kaydin TC'sini gormek icin tek tek
+     * tikliyor. Dakikada 60 tiklama, gercek bir insanin elle yapabileceginin
+     * cok uzerinde -- yani normal kullanimi hic engellemiyor. Buna karsilik
+     * calinmis bir oturumla butun veritabanini bosaltmak isteyen bir
+     * script'i saatler suren bir ise cevirir; o sure icinde denetim
+     * kaydindaki VIEW_TC yigilmasi fark edilebilir hale gelir.
+     */
+    private final int tcAcmaLimiti;
+    private static final Duration TC_ACMA_PENCERESI = Duration.ofMinutes(1);
 
     private static final int MAX_PAGE_SIZE = 200;
     private static final int DEFAULT_PAGE_SIZE = 20;
@@ -263,6 +284,22 @@ public class ExamResultService {
      */
     @Audited(action = "VIEW_TC", entityType = "ExamResult")
     public TcNoRevealResponse revealTcNo(UUID id) {
+        /*
+         * Hiz siniri kaydi OKUMADAN once uygulaniyor.
+         *
+         * Sirasi onemli: sonra uygulansaydi sinira takilan cagri da
+         * veritabanini okumus olurdu, yani sinirin durdurmasi gereken
+         * yuku yine de uretirdi. Ayrica var olmayan bir id ile yapilan
+         * cagrilar sayilmadan gecerdi -- saldirgan rastgele id deneyerek
+         * sayaci bosa harcatabilirdi.
+         */
+        rateLimitService.kontrolEt(
+                anahtar("tc-acma", mevcutKullanici()),
+                tcAcmaLimiti,
+                TC_ACMA_PENCERESI,
+                "Çok fazla TC kimlik numarası görüntüleme isteği yapıldı. "
+                        + "Lütfen bir dakika sonra tekrar deneyin.");
+
         ExamResult result = examResultRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Sonuç bulunamadı: " + id));
 
@@ -270,6 +307,36 @@ public class ExamResultService {
                 result.getId(),
                 tcNoProtector.decrypt(result.getCandidateTcCipher()),
                 result.getCandidateFullName());
+    }
+
+    /**
+     * Hiz sinirinin anahtari: cagriyi yapan yonetici.
+     *
+     * NEDEN IP DEGIL: buradaki tehdit "disaridan gelen yabanci" degil,
+     * ELE GECMIS ya da kotuye kullanilan bir yonetici oturumu. Ayni
+     * kurumda calisan yoneticiler tek bir dis IP'nin arkasindan
+     * gorunebilir; IP'ye gore sinirlasaydik birinin yogun calismasi
+     * digerlerini de kilitlerdi. Kullanici adi (TC) ise cagriyi yapani
+     * dogru sekilde ayirir.
+     */
+    /**
+     * Uc adi + kullanici birlestirir; kullanici yoksa NULL dondurur.
+     *
+     * Duz metin birlestirme ("tc-acma:" + kullanici) burada YANLIS olurdu:
+     * kullanici null oldugunda anahtar "tc-acma:null" METNINE donusurdu --
+     * yani null degil, gecerli bir anahtar. RateLimitService'in null
+     * korumasi devreye girmez, ve kimligi cikarilamayan butun cagrilar
+     * TEK ORTAK kovaya duserdi. Uclar kimlik dogrulamali oldugu icin bu
+     * pratikte olusmaz, ama sessizce yanlis davranan bir kod birakmanin
+     * anlami yok.
+     */
+    private static String anahtar(String uc, String kullanici) {
+        return kullanici == null ? null : uc + ":" + kullanici;
+    }
+
+    private String mevcutKullanici() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth == null ? null : auth.getName();
     }
 
     /**

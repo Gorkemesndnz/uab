@@ -135,6 +135,26 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(body);
     }
 
+    /**
+     * Hiz siniri asildi.
+     *
+     * Giris siniriyla ayni durum kodunu (429) donuyor ama ayri bir
+     * yakalayici: ikisi farkli seyi olcuyor ve mesajlari farkli.
+     */
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ErrorResponse> handleRateLimitExceeded(
+            RateLimitExceededException ex, HttpServletRequest request) {
+
+        ErrorResponse body = new ErrorResponse();
+        body.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+        body.setError(HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase());
+        body.setMessage(ex.getMessage());
+        body.setPath(request.getRequestURI());
+        body.setTimestamp(LocalDateTime.now());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(body);
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(
             DataIntegrityViolationException ex, HttpServletRequest request) {

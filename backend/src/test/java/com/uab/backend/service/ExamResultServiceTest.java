@@ -66,8 +66,13 @@ class ExamResultServiceTest {
 
     @BeforeEach
     void setUp() {
+        // Hiz siniri bu testin konusu degil; gercek servis verilip esik
+        // cok yuksek tutuluyor ki buradaki cagrilar sinira takilmasin.
+        // Sinirin kendisi RateLimitServiceTest ve
+        // RateLimitIntegrationTest'te sinaniyor.
         examResultService = new ExamResultService(
-                examResultRepository, examRepository, userRepository, tcNoProtector);
+                examResultRepository, examRepository, userRepository, tcNoProtector,
+                new com.uab.backend.security.RateLimitService(), 1_000_000);
 
         exam = new Exam();
         exam.setId(UUID.randomUUID());

@@ -65,10 +65,20 @@ class ExcelImportIntegrationTest {
         // Testte sabit deger kullaniyoruz ki parmak izleri tekrarlanabilir olsun.
         registry.add("app.crypto.tc-search-key", () -> "dGVzdC10Yy1hcmFtYS1hbmFodGFyaS0zMi1iYXl0ISE=");
         registry.add("app.crypto.tc-cipher-key", () -> "dGVzdC10Yy1zaWZyZWxlbWUtYW5haHRhcmktMzJiISE=");
+
+        // Hiz siniri bu sinifin konusu DEGIL; burada ice aktarmanin kendi
+        // davranisi sinaniyor. Sinir uretimdeki degere birakilsaydi bu
+        // dosyadaki test sayisi arttikca testler sinira takilip kirilirdi
+        // -- yani uretim ayarini testler gecsin diye seciyor olurduk.
+        // Onun yerine sinir burada acikca yuksek tutuluyor.
+        registry.add("app.security.rate-limit.excel-import-per-hour", () -> "1000");
     }
 
     @Autowired
     private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private com.uab.backend.security.RateLimitService rateLimitService;
 
     private MockMvc mockMvc;
 
@@ -77,6 +87,10 @@ class ExcelImportIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
+
+        // Sayac bellekte ve testler ayni Spring baglamini paylasiyor;
+        // sifirlamazsak onceki testlerin cagrilari birikir.
+        rateLimitService.clearAll();
     }
 
     // ---------------------------------------------------------------- yardimcilar

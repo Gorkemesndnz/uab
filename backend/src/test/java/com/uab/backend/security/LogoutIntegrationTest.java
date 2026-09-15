@@ -2,6 +2,8 @@ package com.uab.backend.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.uab.backend.entity.AuditLog;
+import com.uab.backend.repository.AuditLogRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +19,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -69,6 +74,9 @@ class LogoutIntegrationTest {
 
     @Autowired
     private LoginAttemptService loginAttemptService;
+
+    @Autowired
+    private AuditLogRepository auditLogRepository;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -177,5 +185,88 @@ class LogoutIntegrationTest {
     void tokensizCikisIstegi_reddedilir() throws Exception {
         mockMvc.perform(post("/api/auth/logout"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ------------------------------------------------------- denetim kaydi
+
+    /**
+     * ASIL TEST: cikis denetim kaydina yazilmali.
+     *
+     * Onceden yalnizca girisler kaydediliyordu. Bir olay incelemesinde
+     * "bu kisi ne zamandan ne zamana kadar TC verisine erisebildi"
+     * sorusunun ikinci yarisi cevapsiz kaliyordu: oturumun basladigi an
+     * biliniyor, bittigi an bilinmiyordu.
+     */
+    @Test
+    void cikis_denetimKaydinaYazilir() throws Exception {
+        long oncekiSayi = cikisKayitlari().size();
+
+        cikisYap(girisYapVeTokenAl()).andExpect(status().isNoContent());
+
+        List<AuditLog> kayitlar = cikisKayitlari();
+        assertThat(kayitlar)
+                .as("cikis icin denetim kaydi olusmaliydi")
+                .hasSize((int) oncekiSayi + 1);
+        assertThat(kayitlar.get(kayitlar.size() - 1).getDetail()).isEqualTo("Çıkış yapıldı");
+    }
+
+    /**
+     * KRITIK: kayitta TC ACIK yazmamali.
+     *
+     * Denetim tablosu kalici ve her cikista bir satir uretiyor. TC acik
+     * yazilsaydi asil tablodaki sifrelemenin anlami kalmazdi -- ayni
+     * veritabaninda, sifresiz, ustelik tarihce halinde dururdu. Giris
+     * kayitlarinda bu zaten boyle; cikis onlardan ayrismamali.
+     */
+    @Test
+    void cikisKaydi_tcAcikYazmaz() throws Exception {
+        cikisYap(girisYapVeTokenAl()).andExpect(status().isNoContent());
+
+        AuditLog kayit = sonCikisKaydi();
+
+        assertThat(kayit.getActorUsername())
+                .as("cikis kaydinda TC acik yazmamali")
+                .doesNotContain(ADMIN_TC);
+        assertThat(kayit.getActorUsername())
+                .as("kaydi okuyan insan kimi gordugunu anlayabilmeli")
+                .endsWith(ADMIN_TC.substring(ADMIN_TC.length() - 2));
+    }
+
+    /**
+     * Cikis kaydi, giris kaydiyla AYNI kisiye baglanabilmeli.
+     *
+     * Parmak izi (entity_id) olmasaydi elimizde yalnizca maskeli TC
+     * kalirdi; "*********11" ile biten butun kullanicilar ayni gorunur,
+     * oturumun basi ile sonu birbirine baglanamazdi.
+     */
+    @Test
+    void cikisKaydi_girisKaydiylaAyniParmakIzineSahip() throws Exception {
+        cikisYap(girisYapVeTokenAl()).andExpect(status().isNoContent());
+
+        String girisParmakIzi = sonKayit("LOGIN_SUCCESS").getEntityId();
+        String cikisParmakIzi = sonCikisKaydi().getEntityId();
+
+        assertThat(cikisParmakIzi)
+                .as("ayni kisinin girisi ile cikisi birbirine baglanabilmeli")
+                .isNotNull()
+                .isEqualTo(girisParmakIzi);
+    }
+
+    private List<AuditLog> cikisKayitlari() {
+        return auditLogRepository.findAll().stream()
+                .filter(kayit -> "LOGOUT".equals(kayit.getAction()))
+                .toList();
+    }
+
+    private AuditLog sonCikisKaydi() {
+        return sonKayit("LOGOUT");
+    }
+
+    private AuditLog sonKayit(String action) {
+        List<AuditLog> kayitlar = auditLogRepository.findAll().stream()
+                .filter(kayit -> action.equals(kayit.getAction()))
+                .toList();
+        assertThat(kayitlar).as("%s kaydi bulunamadi", action).isNotEmpty();
+        return kayitlar.get(kayitlar.size() - 1);
     }
 }

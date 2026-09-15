@@ -9,7 +9,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 /**
- * Giris denemelerini denetim kaydina yazar.
+ * Giris ve cikis olaylarini denetim kaydina yazar.
  *
  * Buradaki kullanici adi TC kimlik numarasidir; denetim kaydina ACIK
  * yazilmaz. Sebebi: audit_logs kalici bir tablo (ayrica bir yil boyunca
@@ -47,6 +47,31 @@ public class AuthAuditEventListener {
         UserDetails principal = (UserDetails) event.getAuthentication().getPrincipal();
 
         record("LOGIN_SUCCESS", principal.getUsername(), "Giriş başarılı");
+    }
+
+    /**
+     * Cikisi denetim kaydina yazar.
+     *
+     * NEDEN GEREKLI: girisler kaydediliyordu ama cikislar kaydedilmiyordu.
+     * Bu, "kim ne zaman TC verisine erisebildi" sorusunun yalnizca ilk
+     * yarisini cevaplamak demek: oturumun ne zaman BASLADIGI biliniyor,
+     * ne zaman BITTIGI bilinmiyordu. Bir olay incelemesinde erisim
+     * penceresinin ust sinirini koyamamak, alt sinirini bilmek kadar
+     * onemli bir eksik -- ozellikle giris e-devletle yapilacagi ve
+     * kimligin gercek bir vatandasa karsilik geldigi bir sistemde.
+     *
+     * Ayrica cikisin KAYDI, cikisin kendisinin calistiginin da delili:
+     * oturumun kapatildigini iddia eden bir kullanici ile kaydin sustugu
+     * bir durum birbirinden ayirt edilebilir hale geliyor.
+     *
+     * Bu metot, cikis islemi YAPILMADAN once cagrilir (bkz. AuthController).
+     * Sebep: kaydi sona koysaydik, iptal sirasinda bir hata olustugunda
+     * denetim izi hic yazilmazdi -- yani en cok bilgi istedigimiz durumda
+     * kayit sessiz kalirdi. Once yaziyoruz; kayit "cikis istendi" demektir,
+     * istegin kendisi zaten yetkili bir oturumdan gelmis olur.
+     */
+    public void recordLogout(String tcNo) {
+        record("LOGOUT", tcNo, "Çıkış yapıldı");
     }
 
     @EventListener

@@ -1,5 +1,6 @@
 package com.uab.backend.controller;
 
+import com.uab.backend.audit.AuthAuditEventListener;
 import com.uab.backend.crypto.TcNoProtector;
 import com.uab.backend.edevlet.EDevletAuthenticationException;
 import com.uab.backend.edevlet.EDevletLoginService;
@@ -24,6 +25,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +51,7 @@ public class AuthController {
     private final UserRepository userRepository;
     private final RefreshTokenService refreshTokenService;
     private final RefreshTokenCookie refreshTokenCookie;
+    private final AuthAuditEventListener authAuditEventListener;
 
     public AuthController(AuthenticationManager authenticationManager,
                           JwtService jwtService,
@@ -59,7 +62,8 @@ public class AuthController {
                           EDevletLoginService eDevletLoginService,
                           UserRepository userRepository,
                           RefreshTokenService refreshTokenService,
-                          RefreshTokenCookie refreshTokenCookie) {
+                          RefreshTokenCookie refreshTokenCookie,
+                          AuthAuditEventListener authAuditEventListener) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.loginAttemptService = loginAttemptService;
@@ -70,6 +74,7 @@ public class AuthController {
         this.userRepository = userRepository;
         this.refreshTokenService = refreshTokenService;
         this.refreshTokenCookie = refreshTokenCookie;
+        this.authAuditEventListener = authAuditEventListener;
     }
 
     @PostMapping("/login")
@@ -259,6 +264,12 @@ public class AuthController {
      */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(HttpServletRequest httpRequest) {
+        // Denetim kaydi iptallerden ONCE yaziliyor. Sona koysaydik, iptal
+        // sirasinda bir hata olustugunda kayit hic yazilmazdi -- yani en cok
+        // bilgi istedigimiz durumda denetim izi sessiz kalirdi. Uc zaten
+        // authenticated(); buraya gelen istek yetkili bir oturumdan gelir.
+        authAuditEventListener.recordLogout(mevcutKullanici());
+
         // Yenileme zincirini kapat: erisim token'ini iptal edip yenileme
         // token'ini birakmak, cikisi anlamsiz kilardi -- saldirgan
         // elindeki yenileme token'iyla hemen yeni bir erisim token'i
@@ -282,6 +293,15 @@ public class AuthController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.sil().toString())
                 .build();
+    }
+
+    /**
+     * Cikis yapan kullanicinin kimligi (TC). Maskeleme denetim katmaninda
+     * yapiliyor; buradan ham deger geciyor.
+     */
+    private static String mevcutKullanici() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth == null ? null : auth.getName();
     }
 
     /**

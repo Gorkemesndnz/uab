@@ -316,6 +316,30 @@ unuttururdu, yani çıkış yapılmış bir token yeniden çalışır hale gelir
 > kaybolması en fazla saldırgana birkaç deneme hakkı verir; iptal
 > bilgisinin kaybolması ise iptal edilmiş token'ı yeniden geçerli kılar.
 
+**Çıkış denetim kaydına yazılır.** Önceden yalnızca girişler
+kaydediliyordu; bu, "bu kişi ne zamandan **ne zamana kadar** TC verisine
+erişebildi" sorusunun ikinci yarısını cevapsız bırakıyordu. Oturumun
+başladığı an biliniyor, bittiği an bilinmiyordu — bir olay incelemesinde
+erişim penceresinin üst sınırını koyamamak, alt sınırını bilmek kadar
+önemli bir eksik. Giriş e-devletle yapılacağı ve kimlik gerçek bir
+vatandaşa karşılık geldiği için bu daha da önemli.
+
+```
+LOGIN_SUCCESS | *********11 | b09faff0... | Giriş başarılı | 22:13:46
+LOGOUT        | *********11 | b09faff0... | Çıkış yapıldı  | 22:13:54
+```
+
+TC burada da **açık yazılmaz** (giriş kayıtlarındaki gerekçenin aynısı:
+denetim tablosu kalıcı ve her olayda satır üretiyor; TC açık yazılsaydı
+asıl tablodaki şifrelemenin anlamı kalmazdı). İki satırı aynı kişiye
+bağlayan şey **arama parmak izi** — maskeli TC ile `*********11` ile biten
+herkes aynı görünürdü, parmak izi olmasa oturumun başı ile sonu
+birbirine bağlanamazdı.
+
+Kayıt, iptal işlemlerinden **önce** yazılır. Sona konsaydı iptal sırasında
+bir hata oluştuğunda denetim izi hiç yazılmazdı — yani en çok bilgi
+istediğimiz durumda kayıt sessiz kalırdı.
+
 > **Anahtarları yedekleyin.** `TC_SEARCH_KEY` ve `TC_CIPHER_KEY` kaybolursa
 > kayıtlı veriler okunamaz hale gelir: kimse giriş yapamaz ve saklanan TC
 > kimlik numaraları çözülemez.

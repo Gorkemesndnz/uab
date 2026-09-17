@@ -94,6 +94,15 @@ python -c "import base64,secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48
 SPRING_PROFILES_ACTIVE=prod java -jar backend.jar
 ```
 
+> **Geliştirme ortamında `.env` kullanıyorsanız:** bu dosya çalışma
+> dizinine göre aranır, durduğu yere göre değil. Uygulama hem depo
+> kökünden hem `backend/` içinden çalıştırılabilsin diye iki yol birden
+> aranıyor (`application.yaml` → `spring.config.import`). Dosya yine de
+> bulunamazsa uygulama `Could not resolve placeholder 'JWT_SECRET'`
+> diyerek açılmaz — bu, eksik ayarla sessizce yanlış çalışmasındansa
+> hata vermesi tercih edildiği için böyledir. Üretimde `.env`
+> kullanılmaz; değişkenler gerçek ortam değişkeni olarak verilir.
+
 Frontend derlemesi:
 
 ```

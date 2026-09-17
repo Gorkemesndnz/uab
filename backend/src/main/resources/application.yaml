@@ -6,7 +6,16 @@ spring:
     # .gitignore'da oldugu icin depoya girmez. "optional:" sayesinde dosya
     # yoksa uygulama yine acilir -- uretimde sirlar gercek ortam
     # degiskenlerinden gelir, .env dosyasi bulunmaz.
-    import: optional:file:.env[.properties]
+    #
+    # NEDEN IKI YOL YAZILI: bu yollar CALISMA DIZININE gore cozulur,
+    # dosyanin durdugu yere gore degil. Maven (mvnw spring-boot:run)
+    # uygulamayi backend/ icinden baslatir; IDE'ler ise cogunlukla depo
+    # kokunden calistirir. Tek yol yazilsaydi digerinden calistiran kisi
+    # icin dosya bulunamaz, "optional:" yuzunden sessizce atlanir ve
+    # uygulama "JWT_SECRET cozulemedi" diyip hic acilmazdi.
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:backend/.env[.properties]
   datasource:
     url: jdbc:postgresql://localhost:5433/examresult
     username: examresult_app

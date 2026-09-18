@@ -69,16 +69,32 @@ bean'i `SecurityConfig` içinde tanımlanır — sadece dev origin'e izin verili
 formatını dönecek şekilde bağlanır (aksi halde Spring Security kendi default HTML/
 JSON hata sayfasını döner, tutarsızlık yaratır).
 
-## 3. Mapper Katmanı
+## 3. Entity ↔ DTO Dönüşümü
 
-MapStruct kullanılacak (`@Mapper(componentModel = "spring")`), entity↔DTO
-dönüşümlerini elle yazmak yerine derleme zamanında üretilecek — hem pratik hem
-"neden gerekli" tartışması açısından öğretici.
+> **Plandan sapma:** Burada MapStruct kullanılacaktı, kullanılmadı.
+
+Dönüşüm service katmanının içinde, private bir `toResponse()` metoduyla
+elle yapılıyor (örn. `ExamResultService.toResponse`).
+
+**Neden vazgeçildi:** MapStruct kodu derleme zamanında üretir; karşılığında
+projeye bir annotation processor ve "üretilen kod neden bunu yaptı" diye
+bakılacak bir katman daha ekler. Bu boyuttaki bir projede kazanç tarafı —
+birkaç satır elle yazmaktan kurtulmak — bu bedeli karşılamıyordu.
+
+Asıl belirleyici olan **TC kimlik numarası** oldu. Entity'de TC iki sütunda
+şifreli durur; cevapta ise çözülüp maskelenerek (`*********01`) gönderilir:
 
 ```java
-@Mapper(componentModel = "spring")
-public interface ExamMapper {
-    ExamResponse toResponse(Exam exam);
-    Exam toEntity(ExamRequest request);
+private ExamResultResponse toResponse(ExamResult result) {
+    return new ExamResultResponse(
+            ...
+            // Listede TC maskeli gorunur. Tamamini gormek ayri bir uc,
+            // ve o uc denetim kaydina yazar.
+            TcNoProtector.mask(tcNoProtector.decrypt(result.getCandidateTcCipher())),
+            ...);
 }
 ```
+
+Bu, alan adı eşleşmesine dayanan otomatik dönüşümün yapamayacağı bir iş.
+Elle yazılan metotta maskeleme açıkça görünüyor — otomatik eşleşmede
+şifreli alanın yanlışlıkla dışarı verilmesi sessizce olabilirdi.

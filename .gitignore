@@ -38,3 +38,6 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- Claude Code (kisiye ozel arac ayarlari, projenin parcasi degil) ---
+.claude/

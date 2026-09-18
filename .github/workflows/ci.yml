@@ -1,0 +1,119 @@
+# Linux ortaminda dogrulama.
+#
+# NEDEN VAR: gelistirme Windows'ta yapiliyor, sistem ise Linux sunucuda
+# calisacak. Iki ortam arasindaki farklar Windows'ta HIC gorunmez ve
+# ancak teslim edildikten sonra, baskasinin makinesinde ortaya cikar:
+#
+#   - dosya adlarinda buyuk/kucuk harf (Linux duyarli, Windows degil)
+#   - script'lerin calistirilma izni (Windows'ta boyle bir kavram yok)
+#   - satir sonu karakterleri (CRLF'li bir script Linux'ta acilmaz)
+#   - varsayilan karakter kodlamasi (Windows cp1254, Linux UTF-8)
+#
+# Bu is her push ve her PR'da butun testleri temiz bir Linux makinede
+# bastan calistirir. Yesilse kod yalnizca "bu bilgisayarda" degil,
+# teslim edilecek ortamda da calisiyor demektir.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Ayni dal icin ust uste push yapilirsa onceki kosuyu iptal et.
+# Son commit'in sonucu onemli; eskileri beklemek sira mesgul ediyor.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Java 25, Linux)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Java 25 kur
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          # Maven bagimliliklarini onbellege alir; her kosuda yeniden
+          # indirmeyi onler.
+          cache: maven
+
+      # Testcontainers gercek bir PostgreSQL 16 kabi baslatiyor.
+      # ubuntu-latest'te Docker hazir gelir, ayrica kurmak gerekmez.
+      # Bu adim yalnizca "gercekten var mi" diye dogruluyor: yoksa
+      # 13 test sinifi anlasilmasi zor hatalarla patlardi.
+      - name: Docker hazir mi
+        run: docker version
+
+      # NEDEN AYRI BIR ADIM: Windows'ta dosya izni diye bir kavram yok,
+      # bu yuzden mvnw deposuna calistirma izni olmadan girmis olabilir.
+      # Depoda duzeltildi (100755); burasi o duzeltmenin bozulmadigini
+      # dogruluyor. Bozulursa hata "Permission denied" olur ve sebebi
+      # aramak zaman alir.
+      - name: mvnw calistirilabilir mi
+        run: |
+          if [ ! -x backend/mvnw ]; then
+            echo "HATA - backend/mvnw calistirilabilir degil."
+            echo "Duzeltmek icin: git update-index --chmod=+x backend/mvnw"
+            exit 1
+          fi
+          echo "backend/mvnw calistirilabilir"
+
+      - name: Testler
+        working-directory: backend
+        run: ./mvnw --batch-mode test
+        env:
+          # Testler kendi anahtarlarini @DynamicPropertySource ile veriyor;
+          # burada gercek bir sir YOK ve olmamali.
+          TZ: Europe/Istanbul
+
+      # Test ciktisi, is kirmizi dondugunde ne oldugunu gormek icin.
+      - name: Test raporlarini sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-raporlari
+          path: backend/target/surefire-reports/
+          retention-days: 7
+
+  frontend:
+    name: Frontend (Node 22, Linux)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # "npm ci" (install degil): package-lock.json'a birebir uyar.
+      # install, kilit dosyasini sessizce guncelleyebilir -- o zaman CI
+      # senin makinendekinden FARKLI surumleri test etmis olur ve
+      # "bende calisiyordu" durumu CI'da da tekrarlanir.
+      - name: Bagimliliklar
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Testler
+        working-directory: frontend
+        run: npm test
+
+      # Derleme ayri bir kontrol: testler gecse bile derleme kirilabilir
+      # (kullanilmayan import, cozulemeyen yol, tip hatasi).
+      - name: Derleme
+        working-directory: frontend
+        run: npm run build

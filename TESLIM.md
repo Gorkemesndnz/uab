@@ -226,6 +226,32 @@ Testler yalnızca "çalışıyor mu" diye bakmaz; her korumanın **kasıtlı ola
 kırıldığında testin gerçekten kırmızıya döndüğü** doğrulanmıştır. Bu,
 korumanın var sanıldığı hâlde çalışmadığı durumu engellemek içindir.
 
+### Sürekli doğrulama (GitHub Actions)
+
+`main`'e her gönderimde ve her PR'da bütün testler **temiz bir Linux
+makinesinde** baştan çalışır (`.github/workflows/ci.yml`).
+
+Geliştirme Windows'ta yapıldı, sistem ise Linux sunucuda çalışacak. İki
+ortam arasındaki farklar Windows'ta hiç görünmez ve ancak başka birinin
+makinesinde ortaya çıkar:
+
+| Fark | Windows'ta | Linux'ta |
+|------|-----------|----------|
+| Dosya adında büyük/küçük harf | Önemsiz | **Farklı dosya sayılır** |
+| Script çalıştırma izni | Kavram yok | **Yoksa açılmaz** |
+| Satır sonu (CRLF/LF) | İkisi de olur | **CRLF'li script açılmaz** |
+| Varsayılan kodlama | cp1254 | UTF-8 |
+
+Bu yüzden depoda iki ayar var ve **değiştirilmemelidir**:
+
+- `.gitattributes` — satır sonlarını sabitler; `mvnw` gibi script'lerin
+  CRLF ile kaydedilip Linux'ta `bad interpreter` hatası vermesini önler
+- `backend/mvnw` çalıştırma izniyle (`100755`) kayıtlıdır; CI bu izni
+  ayrıca kontrol eder
+
+CI yeşilse kod yalnızca "bir bilgisayarda" değil, teslim edilecek
+ortamda da çalışıyor demektir.
+
 ---
 
 ## 8. Ayrıntılı dokümantasyon

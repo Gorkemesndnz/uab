@@ -50,7 +50,24 @@ app:
 
     # Yenileme token'i: UZUN omurlu ama tek ise yarar -- yeni erisim
     # token'i almak. HttpOnly cerezde tasinir, JavaScript goremez.
-    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+    #
+    # 7 GUNDEN 12 SAATE INDIRILDI. Eski deger kullaniciyi bir hafta
+    # boyunca iceride tutuyordu: tarayici kapatilip ertesi gun acildiginda
+    # yonetici paneli dogrudan aciliyordu, giris ekrani hic gorunmuyordu.
+    #
+    # Neden bu bir sorun: bu panel butun adaylarin TC kimlik numaralarina
+    # eriyor. Ortak ya da kurumsal bir bilgisayarda bir hafta acik kalan
+    # oturum, o makineye oturan HERKESE ayni yetkiyi veriyor -- sifre
+    # sorulmadan.
+    #
+    # Neden 12 saat: bir calisma gununu tam kapsiyor. Sabah giren kisi
+    # gun icinde tekrar sifre sormuyor; ertesi sabah soruyor. Yani gunluk
+    # kullanimi engellemeden, oturumun gecelemesini engelliyor.
+    #
+    # Bu deger hem cerezin omrunu hem veritabanindaki kaydin son kullanma
+    # tarihini belirler (bkz. RefreshTokenService.tokenOmru); ikisi tek
+    # yerden beslendigi icin ayri ayri degistirilmesi gerekmez.
+    refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:43200000}
   crypto:
     # TC kimlik numarasi korumasinin anahtarlari. Ikisi de Base64, ikisi de
     # zorunlu: tanimli degilse uygulama acilista hata verir. Sessizce zayif

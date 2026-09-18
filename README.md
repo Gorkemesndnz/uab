@@ -387,12 +387,12 @@ token devreye giriyor.
 
 **Otel benzetmesi:** erişim token'ı oda anahtarı gibidir — kapıları açar,
 ama kısa ömürlüdür. Yenileme token'ı resepsiyon kartıdır — hiçbir kapıyı
-açmaz, sadece yeni oda anahtarı verdirir, ve 7 gün yaşar.
+açmaz, sadece yeni oda anahtarı verdirir, ve 12 saat yaşar.
 
 | | Erişim token'ı | Yenileme token'ı |
 |---|---|---|
 | Nerede durur | **Yalnızca bellekte** (JS değişkeni) | HttpOnly çerez |
-| Ömrü | 15 dakika | 7 gün |
+| Ömrü | 15 dakika | 12 saat |
 | Ne yapar | Korumalı uçlara girer | Sadece yeni erişim token'ı alır |
 | Nereye gider | Her isteğe `Authorization` başlığında | Sadece `/api/auth/refresh` yoluna |
 | JavaScript okuyabilir mi | Evet (ama sekme kapanınca yok olur) | **Hayır** |
@@ -403,9 +403,25 @@ Bellekteki değişken sekme kapanınca kaybolur, kalıcı kopya bırakmaz.
 Sayfa yenilendiğinde oturumun düşmemesi, çerezden sessizce yeni token
 alınmasıyla sağlanıyor.
 
-**Yenileme token'ı neden çerezde:** 7 günlük bir token'ı JavaScript'in
+**Yenileme token'ı neden çerezde:** 12 saatlik bir token'ı JavaScript'in
 okuyabileceği yere koymak korumayı tersine çevirirdi. `HttpOnly` çerezi
 JavaScript **hiç göremez** — XSS olsa bile okunamaz.
+
+**Yenileme token'ı neden 12 saat (önce 7 gündü):** 7 gün, oturumun
+geceleyip ertesi gün açık bulunması demekti — tarayıcı kapatılıp tekrar
+açıldığında yönetici paneli doğrudan geliyor, giriş ekranı hiç
+görünmüyordu. Bu panel bütün adayların TC kimlik numaralarına eriştiği
+için, ortak veya kurumsal bir bilgisayarda o makineye oturan herkes aynı
+yetkiyi şifre sorulmadan devralıyordu.
+
+12 saat bir çalışma gününü tam kapsar: gün içinde tekrar şifre sorulmaz,
+ertesi sabah sorulur. Yani koruma, koruduğu insanı gün içinde dışarıda
+bırakmıyor.
+
+Değer `JWT_REFRESH_EXPIRATION_MS` ile değiştirilebilir; uzatmadan önce
+yukarıdaki senaryonun geri geleceğini hesaba katın.
+`RefreshTokenIntegrationTest.yenilemeCerezi_onIkiSaatiAsmaz` bu sınırı
+korur — süre uzatılırsa test kırmızıya döner.
 
 **CSRF karşılığı:** çerez `SameSite=Strict` ile işaretli. Saldırganın
 sayfasından bizim yenileme ucumuza istek atılsa bile tarayıcı çerezi
@@ -449,7 +465,7 @@ kez çalıştırdığı için sayfa yenilemede iki `/refresh` gitti.
 | Değişken | Varsayılan | Açıklama |
 |----------|-----------|----------|
 | `JWT_EXPIRATION_MS` | `900000` (15 dk) | Erişim token'ı ömrü |
-| `JWT_REFRESH_EXPIRATION_MS` | `604800000` (7 gün) | Yenileme token'ı ömrü |
+| `JWT_REFRESH_EXPIRATION_MS` | `43200000` (12 saat) | Yenileme token'ı ömrü |
 | `COOKIE_SECURE` | `false` (üretimde `true`) | Çerez yalnızca HTTPS ile gitsin |
 | `REFRESH_CLEANUP_MS` | `3600000` (1 saat) | Süresi dolmuş kayıtların silinme aralığı |
 

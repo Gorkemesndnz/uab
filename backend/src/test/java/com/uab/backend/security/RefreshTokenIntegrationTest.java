@@ -63,7 +63,10 @@ class RefreshTokenIntegrationTest {
     static void testProperties(DynamicPropertyRegistry registry) {
         registry.add("app.jwt.secret", () -> "test-ortami-icin-en-az-32-karakter-uzunlugunda-gizli-anahtar");
         registry.add("app.jwt.expiration-ms", () -> "900000");
-        registry.add("app.jwt.refresh-expiration-ms", () -> "604800000");
+        // application.yaml'daki gercek varsayilanla AYNI tutuluyor (12 saat).
+        // Farkli olsaydi asagidaki omur testi uretimde gecerli olmayan bir
+        // sayiyi dogrulardi -- yesil yanar ama hicbir sey korumazdi.
+        registry.add("app.jwt.refresh-expiration-ms", () -> "43200000");
         registry.add("app.crypto.tc-search-key", () -> "dGVzdC10Yy1hcmFtYS1hbmFodGFyaS0zMi1iYXl0ISE=");
         registry.add("app.crypto.tc-cipher-key", () -> "dGVzdC10Yy1zaWZyZWxlbWUtYW5haHRhcmktMzJiISE=");
 
@@ -202,7 +205,7 @@ class RefreshTokenIntegrationTest {
     /**
      * ROTASYON: yenilemeden sonra cerez de degismeli.
      *
-     * Degismeseydi ayni uzun omurlu deger 7 gun boyunca tekrar tekrar
+     * Degismeseydi ayni uzun omurlu deger omru boyunca tekrar tekrar
      * aga cikardi; ustelik asagidaki hirsizlik tespiti de imkansiz
      * olurdu -- "bu token daha once kullanildi mi" sorusunu sorabilmek
      * icin her token'in tek kullanimlik olmasi gerekiyor.
@@ -342,5 +345,34 @@ class RefreshTokenIntegrationTest {
         assertThat(omurSaniye)
                 .as("Erisim token'i en fazla 15 dakika yasamali")
                 .isLessThanOrEqualTo(900);
+    }
+
+    // --- Yenileme cerezi omru ----------------------------------------------
+
+    /**
+     * Yenileme cerezi 12 saati asmamali.
+     *
+     * Bu sayi da bir guvenlik karari: oturumun GECELEMEDIGI sure.
+     * Onceden 7 gundu ve sonucu suydu -- tarayici kapatilip ertesi gun
+     * acildiginda yonetici paneli dogrudan aciliyor, giris ekrani hic
+     * gorunmuyordu. Bu panel butun adaylarin TC kimlik numaralarina
+     * eristigi icin, ortak bir bilgisayarda o makineye oturan herkes
+     * ayni yetkiyi devraliyordu.
+     *
+     * 12 saat bir calisma gununu kapsar: gun icinde tekrar sifre
+     * sorulmaz, ertesi sabah sorulur.
+     *
+     * Bu test cerezin maxAge'ini olcuyor, yani tarayiciya SOYLENEN sureyi.
+     * Sunucudaki kaydin son kullanma tarihi de ayni ayardan besleniyor
+     * (bkz. RefreshTokenService.tokenOmru).
+     */
+    @Test
+    void yenilemeCerezi_onIkiSaatiAsmaz() throws Exception {
+        Cookie cerez = yenilemeCerezi(girisYap());
+
+        assertThat(cerez).isNotNull();
+        assertThat(cerez.getMaxAge())
+                .as("Yenileme cerezi en fazla 12 saat yasamali")
+                .isLessThanOrEqualTo(43200);
     }
 }

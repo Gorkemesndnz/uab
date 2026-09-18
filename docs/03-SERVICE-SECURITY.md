@@ -54,7 +54,7 @@ Ayrıca method-level `@PreAuthorize` örnekleri kritik operasyonlarda kullanıla
 
 ### 2.3 Şifre ve token
 - `BCryptPasswordEncoder` (strength 12).
-- JWT: access token (kısa ömür, ör. 15 dk) + refresh token (uzun ömür, ör. 7 gün).
+- JWT: access token (kısa ömür, ör. 15 dk) + refresh token (uzun ömür, ör. 12 saat).
 - `JwtProvider`: token üretimi/doğrulama (`io.jsonwebtoken` / jjwt kütüphanesi).
 - Secret key `application.yml` → environment variable'dan okunur (`.env` / OS env),
   repoya committed edilmez.

@@ -15,7 +15,7 @@ hedef.
 ## Decision
 
 Stateless JWT tabanlı authentication: access token (kısa ömür, ~15 dk) +
-refresh token (uzun ömür, ~7 gün). Custom `JwtAuthenticationFilter`
+refresh token (uzun ömür, ~12 saat). Custom `JwtAuthenticationFilter`
 (`OncePerRequestFilter`) her istekte `Authorization: Bearer <token>` header'ını
 doğrular. Sunucu tarafında session tutulmaz. Bkz. `docs/03-SERVICE-SECURITY.md` §2.
 

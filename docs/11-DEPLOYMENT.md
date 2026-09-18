@@ -1,24 +1,14 @@
-# Teslim Dokümanı
+# Kurulum ve Üretime Alma
 
-Sınav sonuçlarının yönetildiği ve adaylara gösterildiği sistem. Bu doküman
-sistemi devralan ekip içindir: neyin nasıl kurulacağı, hangi ayarların
-zorunlu olduğu ve **neden** öyle olduğu.
+Sistemi kuracak ya da devralacak ekip için: neyin nasıl kurulacağı, hangi
+ayarların zorunlu olduğu ve **neden** öyle olduğu.
 
----
-
-## 1. Sistem ne yapıyor
-
-- **Yönetici paneli:** sınav ve sonuç kayıtlarının eklenmesi, düzenlenmesi,
-  silinmesi; Excel ile toplu içe aktarma
-- **Aday tarafı:** kişinin kendi sınav sonucunu görüntülemesi
-- **Denetim kaydı:** kim, ne zaman, hangi kaydı görüntüledi/değiştirdi
-
-Teslim sonrası girişin **e-devlet** üzerinden yapılması planlanmıştır
-(bkz. bölüm 6).
+Sistemin ne yaptığı ve hızlı başlangıç için [README](../README.md);
+güvenlik kararlarının gerekçeleri için [10-SECURITY.md](10-SECURITY.md).
 
 ---
 
-## 2. Bileşenler
+## 1. Bileşenler
 
 | Bileşen | Teknoloji | Port |
 |---------|-----------|------|
@@ -28,9 +18,9 @@ Teslim sonrası girişin **e-devlet** üzerinden yapılması planlanmıştır
 
 ---
 
-## 3. Kurulum
+## 2. Kurulum
 
-### 3.1 Veritabanı
+### 2.1 Veritabanı
 
 Şema **Flyway** ile otomatik oluşur; elle SQL çalıştırmaya gerek yoktur.
 Uygulama ilk açılışta gerekli tabloları kurar.
@@ -54,7 +44,7 @@ Bu, `uab-postgres` adında bir PostgreSQL 16 kabı başlatır ve veriyi
 > ile çakışmamak içindir. Üretimde böyle bir kısıt yoktur, olağan 5432
 > kullanılabilir.
 
-### 3.2 Zorunlu ortam değişkenleri
+### 2.2 Zorunlu ortam değişkenleri
 
 Aşağıdakiler **tanımlı değilse uygulama açılmaz**. Bu bilinçli bir
 tercihtir: eksik ayarla sessizce yanlış yere bağlanmaktansa hata vermesi
@@ -79,7 +69,7 @@ güvenlidir.
 | `RATE_LIMIT_TC_REVEAL_PER_MINUTE` | 60 | TC görüntüleme sınırı |
 | `RATE_LIMIT_EXCEL_IMPORT_PER_HOUR` | 30 | İçe aktarma sınırı |
 
-### 3.3 Anahtar üretimi
+### 2.3 Anahtar üretimi
 
 Üç anahtar da **sunucuyu kuran kişi tarafından, sunucunun kendisinde**
 üretilmelidir. Anahtar bir sohbete, e-postaya, mesaja veya bilet sistemine
@@ -107,7 +97,7 @@ python -c "import base64,secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48
 > Değiştirilmesi gerekiyorsa veri önce eski anahtarla çözülüp yenisiyle
 > yeniden şifrelenmelidir.
 
-### 3.4 Çalıştırma
+### 2.4 Çalıştırma
 
 ```
 SPRING_PROFILES_ACTIVE=prod java -jar backend.jar
@@ -139,7 +129,7 @@ olması şarttır.
 
 ---
 
-## 4. Üretim kontrol listesi
+## 3. Üretim kontrol listesi
 
 - [ ] `SPRING_PROFILES_ACTIVE=prod` — **açılmazsa** SQL çıktısı ve Swagger
       arayüzü açık kalır. Swagger, API'nin tamamını tek sayfada listeler:
@@ -159,62 +149,23 @@ olması şarttır.
 
 ---
 
-## 5. Güvenlik tasarımı
+## 4. Güvenlik tasarımı
 
-Devralan ekibin bilmesi gereken kararlar:
+Devralan ekibin bilmesi gereken kararlar ayrı bir dosyada, gerekçeleriyle
+birlikte duruyor: **[10-SECURITY.md](10-SECURITY.md)**
 
-### TC kimlik numarası veritabanında açık durmaz
+Üretim açısından kritik dört başlık:
 
-İki sütunda tutulur:
-
-- `candidate_tc_hash` — aranabilir parmak izi (HMAC-SHA256)
-- `candidate_tc_cipher` — gösterim için şifreli hali (AES-256-GCM)
-
-Düz numara hiçbir sütunda yoktur. İki **ayrı** anahtar kullanılır ki
-birinin sızması diğerini açmasın. Şifrelemede GCM kipi kullanılır: veriyi
-gizlemekle kalmaz, kurcalanmış bir kaydı çözerken hata verir.
-
-Liste uçları TC'yi maskeli döner (`*********34`). Açık numara yalnızca ayrı
-bir uçtan alınır; o uç hem denetim kaydına yazılır hem hız sınırına tabidir.
-
-### Denetim kaydında da TC açık yazılmaz
-
-`actor_username` dahil. Denetim tablosu kalıcıdır ve her olayda satır
-üretir; TC açık yazılsaydı asıl tablodaki şifrelemenin anlamı kalmazdı —
-aynı veritabanında, şifresiz, üstelik tarihçe hâlinde dururdu.
-
-Kayıtlar giriş, çıkış, görüntüleme, ekleme, güncelleme ve silmeyi kapsar.
-Silme kaydı, kaydın silinmeden önceki hâlini de tutar — kayıt gittikten
-sonra geriye kalan tek delil odur.
-
-### Hız sınırı neyi koruyor
-
-Yönetici uçları zaten yetki ister; dışarıdan gelen biri giremez.
-Kapatılan açık bu değildir.
-
-Asıl senaryo: **bir yönetici oturumu ele geçerse** (açık bırakılmış
-bilgisayar, oltalama, çalınmış oturum) saldırgan TC görüntüleme ucunu
-döngüye sokup bütün numaraları dışarı çıkarabilir. Yetkisi "geçerli"
-olduğu için ne kimlik doğrulama ne yetkilendirme onu durdurur — ikisi de
-*"bu kişi yetkili mi"* diye sorar, *"bu hızda çalışması normal mi"* diye
-sormaz. Denetim kaydı bunu görür ama **durdurmaz**.
-
-Sınır kullanıcı bazındadır, IP bazında değil: aynı kurumdan çalışan
-yöneticiler tek IP'nin arkasından gelir, IP'ye bağlansaydı koruma
-koruduğu insanları birbirine kilitlerdi.
-
-### Oturum yönetimi
-
-Erişim oturumu 15 dakika ve yalnızca bellekte tutulur. Yenileme bilgisi
-`HttpOnly` çerezdedir; JavaScript ile okunamaz. Çalınma tespiti vardır:
-kullanılmış bir yenileme kaydı tekrar gelirse o zincirin tamamı kapatılır.
-
-Çıkış yapmak oturumu **gerçekten** geçersiz kılar — sunucu tarafında iptal
-edilir, sadece tarayıcıdan silinmez.
+| Karar | Pratik sonucu |
+|---|---|
+| TC veritabanında şifreli durur | `TC_SEARCH_KEY` ve `TC_CIPHER_KEY` **kaybolursa veriler okunamaz hale gelir** — yedekleyin, değiştirmeyin |
+| Denetim kaydında da TC açık yazılmaz | Log ve denetim tablosu sızsa bile kimlik numaraları çıkmaz |
+| Hassas uçlarda hız sınırı var | Ele geçmiş bir yönetici oturumu bütün TC'leri toplu çekemez |
+| Oturum sunucu tarafında iptal edilebilir | Çıkış yapmak token'ı gerçekten geçersiz kılar |
 
 ---
 
-## 6. Tamamlanmamış iş: e-devlet entegrasyonu
+## 5. Tamamlanmamış iş: e-devlet entegrasyonu
 
 Giriş akışının e-devlet tarafı **hazır değildir.** Şu an yerinde
 `StubEDevletAuthProvider` adında sahte bir sağlayıcı vardır.
@@ -229,11 +180,11 @@ yazılamaz.
 
 ---
 
-## 7. Testler
+## 6. Testler
 
 | Katman | Test sayısı |
 |--------|-------------|
-| Backend | 204 |
+| Backend | 203 |
 | Frontend | 48 |
 
 ```
@@ -273,7 +224,9 @@ ortamda da çalışıyor demektir.
 
 ---
 
-## 8. Ayrıntılı dokümantasyon
+## 7. Ayrıntılı dokümantasyon
 
-`README.md` — kurulum, her güvenlik kararının gerekçesi
-`docs/` — mimari, veri modeli, API sözleşmesi, denetim kaydı, test stratejisi
+- [README.md](../README.md) — sistem ne yapıyor, hızlı başlangıç
+- [10-SECURITY.md](10-SECURITY.md) — her güvenlik kararının gerekçesi
+- [00-ARCHITECTURE.md](00-ARCHITECTURE.md) — mimari ve bütün doküman listesi
+- [adr/](adr/README.md) — mimari karar kayıtları

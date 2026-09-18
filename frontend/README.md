@@ -61,7 +61,7 @@ başlık birlikte değişir. Tarayıcı sekmesi ikonu `index.html` içinden geli
 |---------------|---------------|-------|
 | `/giris`      | herkes        | ✅ tamam |
 | `/sonuclarim` | aday          | ✅ sonuç listesi (salt okunur) |
-| `/admin`      | admin         | 🚧 sınav + sonuç listesi var; CRUD formları ve Excel yükleme eklenecek |
+| `/admin`      | admin         | ✅ sınav/sonuç CRUD + Excel toplu yükleme + TC açma |
 
 Rol ayrımı `LoginResponse.role` alanına göre yapılır: `ROLE_ADMIN` →
 `/admin`, `ROLE_CANDIDATE` → `/sonuclarim`. Aday elle `/admin` yazsa bile
@@ -72,37 +72,61 @@ Rol ayrımı `LoginResponse.role` alanına göre yapılır: `ROLE_ADMIN` →
 ```
 src/
 ├── api/
-│   ├── client.js          # axios instance, JWT interceptor, hata mesajı çevirici
-│   └── endpoints.js       # backend endpoint'leri (tek yerden yönetilir)
+│   ├── client.js              # axios instance, JWT interceptor, sessiz yenileme, hata çevirici
+│   └── endpoints.js           # backend uçları (tek yerden yönetilir)
 ├── auth/
-│   ├── AuthContext.jsx    # oturum durumu, login/logout, token süresi kontrolü
-│   └── useAuth.js         # context'e erişim hook'u
+│   ├── AuthContext.jsx        # oturum durumu, login/logout, sessiz token yenileme
+│   └── useAuth.js             # context'e erişim hook'u
 ├── components/
-│   ├── AppHeader.jsx      # üst başlık + çıkış butonu
-│   ├── ProtectedRoute.jsx # oturum ve rol kontrolü
-│   └── ResultStatusBadge.jsx # PENDING/APPROVED/REJECTED rozeti
+│   ├── AppHeader.jsx          # üst başlık + çıkış butonu
+│   ├── ProtectedRoute.jsx     # oturum ve rol kontrolü
+│   ├── ResultStatusBadge.jsx  # PENDING/APPROVED/REJECTED rozeti
+│   ├── TcNoCell.jsx           # maskeli TC + "göster/gizle" (gösterme denetim kaydına yazar)
+│   ├── TablePagination.jsx
+│   ├── ExamFormModal.jsx      # sınav ekle/düzenle
+│   ├── ExamResultFormModal.jsx# sonuç ekle/düzenle
+│   ├── ExcelImportModal.jsx   # toplu yükleme + satır bazlı hata listesi
+│   └── ConfirmDeleteModal.jsx
 ├── pages/
 │   ├── LoginPage.jsx
 │   ├── CandidateResultsPage.jsx
 │   └── AdminDashboardPage.jsx
-├── utils/format.js        # tarih biçimlendirme
-└── assets/logo.js         # logo tek noktadan yönetilir
+├── utils/format.js            # tarih biçimlendirme
+└── assets/logo.js             # logo tek noktadan yönetilir
 ```
+
+Testler test ettikleri dosyanın yanında durur (`TcNoCell.test.jsx` gibi).
 
 ## Oturum Yönetimi
 
-Token ve oturum bilgisi `localStorage`'da tutulur, sayfa yenilendiğinde geri
-yüklenir. İki yerde otomatik temizlenir:
+**Erişim token'ı localStorage'da tutulmaz** — yalnızca bellekte (JS
+değişkeninde) yaşar. localStorage'ı JavaScript okuyabilir; sayfadaki herhangi
+bir XSS açığı token'ı doğrudan çalardı. Bellekteki değişken sekme kapanınca
+kaybolur, kalıcı kopya bırakmaz.
 
-- Sayfa açılışında token'ın süresi dolmuşsa (JWT `exp` alanına bakılır),
-- Bir istek 401 dönerse (login isteği hariç -- orada 401 "şifre yanlış" demektir).
+Sayfa yenilendiğinde oturumun düşmemesi, `HttpOnly` çerezdeki yenileme
+token'ından sessizce yeni bir erişim token'ı alınmasıyla sağlanır. O çerezi
+JavaScript **hiç göremez**.
 
-## Demo Veri
+localStorage'da yalnızca kullanıcının **kendi TC'si ve rolü** durur. Bu bir
+kimlik bilgisi değildir — ele geçiren birine oturum açma imkânı vermez;
+orada durmasının tek sebebi, sessiz yenileme tamamlanana kadar ekranı doğru
+çizebilmek.
 
-`backend/.../db/migration/V4__seed_demo_exams_and_results.sql` ile 4 örnek
-sınav (K1, C2, TMGD, ÜDY) ve seed adayına ait 4 sonuç eklenir -- ekranların
-dolu görünmesi için. Üç durum da temsil edilir: BAŞARILI, BAŞARISIZ,
-DEĞERLENDİRİLİYOR.
+Eşzamanlı yenileme isteği tek bir isteğe indirgenir (`AuthContext`
+içindeki `surenYenileme` ref'i). Backend rotasyon uyguladığı için ikinci
+bir istek, kullanılmış bir token'la gider ve hırsızlık sayılırdı — React
+StrictMode açılış effect'ini iki kez çalıştırdığı için bu gerçekten yaşandı.
 
-Bu veriyi kaldırmak istersen V4'ü silme (Flyway checksum'ı bozulur); bunun
-yerine kayıtları temizleyen yeni bir migration (V5) yaz.
+Ayrıntı: [../docs/10-SECURITY.md](../docs/10-SECURITY.md#oturum-yenileme-refresh-token)
+
+## Veri
+
+Veritabanı **boş başlar** — örnek sınav/sonuç verisiyle gelmez. Ekranları
+doldurmak için yönetici hesabıyla girip kayıt ekleyin ya da Excel ile toplu
+yükleyin.
+
+> Geçmişte `V4__seed_demo_exams_and_results.sql` ile örnek veri ekleniyordu;
+> `V5__remove_demo_data.sql` bunu temizledi. V4 silinmedi, çünkü uygulanmış
+> bir migration'ı değiştirmek Flyway checksum'ını bozar — veriyi kaldırmanın
+> doğru yolu yeni bir migration yazmaktır.

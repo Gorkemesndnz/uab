@@ -18,85 +18,103 @@ merkezi hata yönetimi, loglama/audit ve test stratejilerini öğrenmek**.
 | Güvenlik | Spring Security (form/JSON login, role-based authorization) |
 | Excel işleme | Apache POI |
 | Loglama | SLF4J + Logback (dosya) + DB tabanlı AuditLog (JPA) |
-| Frontend | React (Vite), Node.js 24.19.0 |
+| Frontend | React 19 (Vite), Node.js 22+ |
 | IDE'ler | Backend → IntelliJ IDEA, Frontend → VS Code |
 
-Not: Authentication'ın kendisi (login akışının güvenlik detayları) proje amacı
-açısından ikincil — asıl öğrenme hedefi Spring Security'nin genel kullanımı
-(role-based access control, method security, filter chain, exception handling
-entegrasyonu). Yine de üretim kalitesinde temel bir JWT tabanlı stateless auth
-kuracağız çünkü React SPA + Spring Boot REST API kombinasyonunda en doğal çözüm bu.
+Not: Başlangıçta authentication ikincil bir hedefti — asıl amaç Spring
+Security'nin genel kullanımıydı (role-based access control, method security,
+filter chain, exception handling entegrasyonu). Proje ilerledikçe bu değişti:
+sistem her adayın **TC kimlik numarasını** tuttuğu için güvenlik işin merkezine
+oturdu. Ulaşılan durum [10-SECURITY.md](10-SECURITY.md) altında anlatılıyor.
 
 ## 3. Klasör Yapısı
 
+> Bu bölüm **kodun gerçek halini** anlatır; ilk plandan sapılan yerler
+> aşağıda not düşüldü.
+
 ```
-C:\Projelerim\uab\
-├── backend\                        (IntelliJ ile açılır)
+uab/
+├── docker-compose.yaml             PostgreSQL servisi
+├── .github/workflows/ci.yml        Linux'ta test + derleme
+├── backend/
 │   ├── pom.xml
-│   └── src\
-│       ├── main\java\com\uab\examresult\
-│       │   ├── ExamResultApplication.java
-│       │   ├── config\             (SecurityConfig, JacksonConfig, OpenApiConfig, WebConfig)
-│       │   ├── controller\         (REST controller'lar)
-│       │   ├── dto\
-│       │   │   ├── request\
-│       │   │   └── response\
-│       │   ├── entity\             (JPA entity'ler)
-│       │   ├── repository\         (Spring Data JPA repository'ler — DAO katmanı)
-│       │   ├── service\
-│       │   │   └── impl\
-│       │   ├── mapper\             (Entity <-> DTO dönüşümleri, MapStruct)
-│       │   ├── security\           (JWT filter, UserDetailsService, JwtProvider)
-│       │   ├── exception\          (custom exception'lar + GlobalExceptionHandler)
-│       │   ├── event\              (ApplicationEvent'ler + listener'lar)
-│       │   ├── audit\              (AuditLog entity, AuditService, AOP aspect)
-│       │   └── excel\              (Apache POI import/export servisleri)
-│       ├── main\resources\
-│       │   ├── application.yml
-│       │   ├── application-dev.yml
-│       │   ├── application-prod.yml
+│   └── src/
+│       ├── main/java/com/uab/backend/
+│       │   ├── BackendApplication.java
+│       │   ├── config/             SecurityConfig, CorsConfig, OpenApiConfig, FlywayCryptoConfig
+│       │   ├── controller/         REST controller'lar
+│       │   ├── dto/                İstek/cevap kayıtları (record)
+│       │   ├── entity/             JPA entity'ler + enum'lar
+│       │   ├── repository/         Spring Data JPA repository'ler
+│       │   ├── service/            İş mantığı + Excel import
+│       │   ├── security/           JWT, refresh token, hız sınırı, giriş deneme sayacı
+│       │   ├── crypto/             TcNoProtector — TC parmak izi + şifreleme
+│       │   ├── edevlet/            E-devlet giriş sınırı
+│       │   ├── audit/              AuditService + AOP aspect + event listener
+│       │   ├── exception/          Custom exception'lar + GlobalExceptionHandler
+│       │   └── migration/          Java tabanlı Flyway migration'ı (V7)
+│       ├── main/resources/
+│       │   ├── application.yaml
+│       │   ├── application-prod.yaml
 │       │   ├── logback-spring.xml
-│       │   └── db\migration\       (Flyway SQL migration dosyaları)
-│       └── test\java\com\uab\examresult\
-│           ├── unit\               (service/mapper unit testleri, Mockito)
-│           ├── integration\        (controller + repository, @SpringBootTest / Testcontainers)
-│           └── edgecases\          ("bu fonksiyon nasıl bozulur" odaklı negative testler)
-├── frontend\                       (VS Code ile açılır)
-│   ├── package.json                (Node 24.19.0)
-│   ├── vite.config.ts
-│   └── src\
-│       ├── api\                    (axios client, endpoint fonksiyonları)
-│       ├── components\
-│       ├── pages\                  (Login, Register, CandidateDashboard, AdminDashboard)
-│       ├── context\                (AuthContext)
-│       └── types\
-├── docker-compose.yml              (PostgreSQL servisi)
-├── docs\                           (bu klasör — mimari dokümanları)
-└── README.md
+│       │   └── db/migration/       Flyway SQL migration'ları (V1…V10)
+│       └── test/java/com/uab/backend/
+│                                   Test sınıfları ilgili paketin yanında durur
+│                                   (unit/integration diye ayrı klasör yok)
+├── frontend/
+│   ├── package.json
+│   ├── vite.config.js
+│   └── src/
+│       ├── api/                    axios client, endpoint fonksiyonları
+│       ├── auth/                   AuthContext, useAuth
+│       ├── components/
+│       ├── pages/                  LoginPage, CandidateResultsPage, AdminDashboardPage
+│       └── utils/
+└── docs/                           mimari dokümanları + ADR'ler
 ```
+
+**Plandan sapmalar ve gerekçeleri:**
+
+| Planlanan | Gerçekleşen | Neden |
+|---|---|---|
+| `mapper/` (MapStruct) | Yok | Entity↔DTO dönüşümü DTO'ların içinde statik `from()` ile yapıldı; ayrı bir kütüphanenin getirdiği derleme adımı bu boyuttaki projede kazanç getirmiyordu |
+| `service/impl/` | Yok | Tek gerçekleştirimi olan arayüz yazmak, dosya sayısını iki katına çıkarıp hiçbir şeyi değiştirilebilir kılmıyor |
+| `dto/request/` + `dto/response/` | Düz `dto/` | 15 dosya için iki alt klasör gezinmeyi kolaylaştırmıyordu |
+| `event/` paketi | `audit/` içinde | Tek kullanıcısı audit olan event'leri ayrı pakete koymak katman değil, klasör üretiyordu |
+| `test/unit` + `test/integration` | Paket yanında | Test, test ettiği sınıfın yanında durunca ikisi birlikte taşınıyor ve eksik test göze çarpıyor |
+| `application-dev.yml` | Yok | Varsayılan `application.yaml` zaten geliştirme ayarı; üretim farkları `application-prod.yaml`'da |
 
 ## 4. Docker / PostgreSQL
 
-`docker-compose.yml` sadece PostgreSQL container'ı çalıştırır (backend IntelliJ'den
-lokal olarak çalıştırılacağı için backend'i container'a almıyoruz — geliştirme
-sürecinde debug/hot-reload kolaylığı için). İleride istenirse backend de
-containerize edilebilir.
+`docker-compose.yaml` sadece PostgreSQL container'ı çalıştırır — backend
+IDE'den lokal çalıştırıldığı için (debug/hot-reload kolaylığı) container'a
+alınmadı.
 
 ```yaml
+name: uab
 services:
   postgres:
     image: postgres:16
+    container_name: uab-postgres
     environment:
       POSTGRES_DB: examresult
       POSTGRES_USER: examresult_app
-      POSTGRES_PASSWORD: <env dosyasından>
+      POSTGRES_PASSWORD: examresult_pass
     ports:
-      - "5432:5432"
+      - "5433:5432"          # host 5433 -- yerelde kurulu bir PostgreSQL varsa cakismasin
     volumes:
       - pgdata:/var/lib/postgresql/data
 volumes:
   pgdata:
 ```
+
+Buradaki parola **yalnızca yerel geliştirme** içindir ve kasıtlı olarak
+depoda durur; üretimde veritabanı bilgileri `DB_URL` / `DB_USERNAME` /
+`DB_PASSWORD` ortam değişkenlerinden okunur (bkz. [11-DEPLOYMENT.md](11-DEPLOYMENT.md)).
+
+`name: uab` satırı proje adını sabitler. Verilmezse Compose adı bulunduğu
+klasörden türetir; git worktree'leriyle çalışırken her dal ayrı bir volume
+— yani ayrı bir veritabanı — oluşturuyordu.
 
 ## 5. Diğer Doküman Dosyaları
 
@@ -108,4 +126,7 @@ volumes:
 - [06-EVENTS.md](06-EVENTS.md) — Application event'ler
 - [07-EXCEL-IMPORT.md](07-EXCEL-IMPORT.md) — Apache POI ile toplu Excel yükleme akışı
 - [08-TEST-STRATEGY.md](08-TEST-STRATEGY.md) — Test planı ve edge-case senaryoları
-- [09-ROADMAP.md](09-ROADMAP.md) — Adım adım geliştirme sırası (öğrenme akışı)
+- [09-ROADMAP.md](09-ROADMAP.md) — Faz faz geliştirme sırası ve ulaşılan durum
+- [10-SECURITY.md](10-SECURITY.md) — Güvenlik tasarımı ve gerekçeleri
+- [11-DEPLOYMENT.md](11-DEPLOYMENT.md) — Kurulum, ortam değişkenleri, üretim kontrol listesi
+- [adr/](adr/README.md) — Mimari karar kayıtları

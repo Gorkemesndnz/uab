@@ -34,7 +34,32 @@ export default function AdminDashboardPage() {
 
   const [exams, setExams] = useState(emptyPage)
   const [results, setResults] = useState(emptyPage)
-  const [loading, setLoading] = useState(true)
+
+  /**
+   * ILK acilis suruyor mu. Yalnizca sayfa bos oldugunda -- yani gosterilecek
+   * hicbir sey yokken -- true olur.
+   *
+   * NEDEN AYRI BIR BAYRAK: eskiden tek bir "loading" vardi ve her yuklemede
+   * true oluyordu. Ekran da `{loading && <Loader/>}` / `{!loading && <sayfa/>}`
+   * seklinde kuruldugu icin, ARAMA yapildiginda tablo, basliklar ve arama
+   * kutusu DOM'dan tamamen silinip yerine spinner geliyor, sonra geri
+   * geliyordu. Kullaniciya sayfa "gidip geliyor" gibi gorunuyordu.
+   *
+   * Daha kotusu: arama kutusunun kendisi de silindigi icin her aramada odak
+   * (focus) kayboluyordu -- yazmaya devam etmek icin kutuya tekrar tiklamak
+   * gerekiyordu.
+   */
+  const [ilkYukleme, setIlkYukleme] = useState(true)
+
+  /**
+   * Arka planda yenileme suruyor mu (arama, sayfa degistirme, silme sonrasi).
+   *
+   * Bu sirada sayfa YERINDE KALIR; yalnizca tablo hafifce soluklasir.
+   * Boylece kullanici hem neye baktigini kaybetmez hem bir seyin
+   * yuklendigini gorur.
+   */
+  const [yenileniyor, setYenileniyor] = useState(false)
+
   const [error, setError] = useState(null)
 
   // Arama artik backend'de yapiliyor; kullanici yazdikca istek atmamak icin
@@ -55,8 +80,8 @@ export default function AdminDashboardPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
 
   const load = useCallback(
-    async ({ initial = false } = {}) => {
-      if (!initial) setLoading(true)
+    async () => {
+      setYenileniyor(true)
       setError(null)
       try {
         const [examPage, resultPage, allExamPage] = await Promise.all([
@@ -71,7 +96,8 @@ export default function AdminDashboardPage() {
       } catch (err) {
         setError(errorMessage(err, 'Veriler yüklenemedi'))
       } finally {
-        setLoading(false)
+        setYenileniyor(false)
+        setIlkYukleme(false)
       }
     },
     [examPaging, resultPaging, appliedSearch],
@@ -79,7 +105,7 @@ export default function AdminDashboardPage() {
 
   // Sayfalama veya arama degisince yeniden yukle.
   useEffect(() => {
-    load({ initial: exams.totalElements === 0 && loading })
+    load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examPaging, resultPaging, appliedSearch])
 
@@ -117,13 +143,17 @@ export default function AdminDashboardPage() {
       <AppHeader title="Yönetim Paneli" />
 
       <main className="mx-auto max-w-5xl px-4 py-8">
-        {loading && (
+        {/*
+          Spinner YALNIZCA ilk aciliste, yani ekranda gosterilecek hicbir sey
+          yokken. Sonraki yuklemelerde sayfa yerinde kalir (bkz. ilkYukleme).
+        */}
+        {ilkYukleme && (
           <div className="flex justify-center py-16">
             <Loader color="uabRed" />
           </div>
         )}
 
-        {!loading && error && (
+        {!ilkYukleme && error && (
           <Alert color="red" variant="light" radius="md" title="Veriler yüklenemedi">
             <p>{error}</p>
             <Button variant="light" color="red" size="xs" className="mt-3" onClick={() => load()}>
@@ -132,7 +162,7 @@ export default function AdminDashboardPage() {
           </Alert>
         )}
 
-        {!loading && !error && (
+        {!ilkYukleme && !error && (
           <div className="flex flex-col gap-8">
             {/* --- Sinavlar --- */}
             <section>
@@ -225,11 +255,19 @@ export default function AdminDashboardPage() {
                 </h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <TextInput
-                    placeholder="Ad, sınav veya tam TC no ara"
+                    placeholder="Aday veya sınav ara"
                     // TC artik veritabaninda parmak izi olarak duruyor ve parmak
                     // izinin parcasi aranamiyor; bu yuzden TC ile arama 11 hanenin
                     // tamamini ister. Ad ve sinav adinda kismi arama eskisi gibi.
-                    description="Ad ve sınavda parça arama yapılır; TC ile aramak için 11 hanenin tamamı girilmeli."
+                    //
+                    // Bu kural eskiden kutunun ALTINDA yaziyordu (description).
+                    // Iki sorun cikariyordu: iki satirlik metin kutuyu asagi
+                    // buyutup yanindaki dugmelerle hizasini bozuyordu, ve her
+                    // zaman gorunur olmasi gerekmiyordu -- kullanicinin TC ile
+                    // aramaya calistigi ana kadar bir anlami yok. Artik ayni
+                    // bilgi yalnizca rakam yazildiginda, kutunun altinda yer
+                    // kaplamadan (title) veriliyor.
+                    title="Ad ve sınavda parça arama yapılır; TC ile aramak için 11 hanenin tamamı girilmeli."
                     value={search}
                     onChange={(e) => setSearch(e.currentTarget.value)}
                     size="sm"
@@ -248,7 +286,20 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-slate-200">
+              {/*
+                Yenileme sirasinda tablo YERINDE kalir, yalnizca soluklasir.
+                Sayfayi sokup spinner koymak, kullanicinin baktigi yeri ve
+                arama kutusundaki odagi kaybettiriyordu.
+
+                pointer-events-none: soluk haldeyken yanlislikla silme/
+                duzenleme dugmesine basilmasini onler -- ekrandaki veri o an
+                zaten degismek uzere.
+              */}
+              <div
+                className={`overflow-x-auto rounded-xl bg-white ring-1 ring-slate-200 transition-opacity ${
+                  yenileniyor ? 'pointer-events-none opacity-60' : ''
+                }`}
+              >
                 <Table striped highlightOnHover verticalSpacing="sm" miw={720}>
                   <Table.Thead>
                     <Table.Tr>

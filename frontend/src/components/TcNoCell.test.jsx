@@ -67,4 +67,72 @@ describe('TcNoCell', () => {
     await waitFor(() => expect(screen.getByText(/yetkiniz yok/i)).toBeInTheDocument())
     expect(screen.getByText('*********01')).toBeInTheDocument()
   })
+
+  /**
+   * Acilan TC geri kapatilabilmeli.
+   *
+   * Once kapatilamiyordu: bir kere acilan numara sayfa yenilenene kadar
+   * ekranda kaliyordu. Bu, maskelemenin amacini bozuyordu -- isi biten
+   * kullanicinin numarayi ekrandan kaldirmak icin yapabilecegi bir sey yoktu.
+   */
+  it('acilan TC tekrar gizlenebilir', async () => {
+    revealExamResultTcNo.mockResolvedValue({
+      id: 'r-1',
+      candidateTcNo: '12345678901',
+      candidateFullName: 'Aday Bir',
+    })
+
+    ekranaBas()
+    await userEvent.click(screen.getByRole('button', { name: /TC no'sunu göster/i }))
+    await waitFor(() => expect(screen.getByText('12345678901')).toBeInTheDocument())
+
+    await userEvent.click(screen.getByRole('button', { name: /TC no'sunu gizle/i }))
+
+    expect(screen.queryByText('12345678901')).not.toBeInTheDocument()
+    expect(screen.getByText('*********01')).toBeInTheDocument()
+  })
+
+  /**
+   * Gizlemek sunucuya GITMEMELI: gosterilen numara zaten elimizde.
+   * Gitseydi her gizleme denetim kaydina bir satir daha dusurur,
+   * "numaraya kac kez bakildi" sorusunun cevabini bozardi.
+   */
+  it('gizlemek yeni istek atmaz', async () => {
+    revealExamResultTcNo.mockResolvedValue({
+      id: 'r-1',
+      candidateTcNo: '12345678901',
+      candidateFullName: 'Aday Bir',
+    })
+
+    ekranaBas()
+    await userEvent.click(screen.getByRole('button', { name: /TC no'sunu göster/i }))
+    await waitFor(() => expect(screen.getByText('12345678901')).toBeInTheDocument())
+
+    await userEvent.click(screen.getByRole('button', { name: /TC no'sunu gizle/i }))
+
+    expect(revealExamResultTcNo).toHaveBeenCalledTimes(1)
+  })
+
+  /**
+   * Gizledikten sonra tekrar acmak YENI bir istek atmali.
+   *
+   * Numarayi bellekte tutup sessizce geri gostermek, denetim kaydinda
+   * gorunmeyen bir goruntuleme yaratirdi.
+   */
+  it('gizledikten sonra tekrar acmak yeni istek atar', async () => {
+    revealExamResultTcNo.mockResolvedValue({
+      id: 'r-1',
+      candidateTcNo: '12345678901',
+      candidateFullName: 'Aday Bir',
+    })
+
+    ekranaBas()
+    await userEvent.click(screen.getByRole('button', { name: /TC no'sunu göster/i }))
+    await waitFor(() => expect(screen.getByText('12345678901')).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: /TC no'sunu gizle/i }))
+
+    await userEvent.click(screen.getByRole('button', { name: /TC no'sunu göster/i }))
+
+    await waitFor(() => expect(revealExamResultTcNo).toHaveBeenCalledTimes(2))
+  })
 })

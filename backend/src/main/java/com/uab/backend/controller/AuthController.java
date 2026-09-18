@@ -130,7 +130,7 @@ public class AuthController {
         // Yenileme token'i cerezle gider; govdede DONMEZ.
         //
         // Govdede donseydi JavaScript onu okuyabilirdi ve HttpOnly
-        // cerezin butun anlami kalkardi -- 7 gunluk bir token'i
+        // cerezin butun anlami kalkardi -- uzun omurlu bir token'i
         // calinabilir yere koymus olurduk.
         User user = userRepository.findByTcHash(tcNoProtector.searchHash(request.getTcNo().trim()))
                 .orElseThrow(() -> new InvalidCredentialsException("TC no veya şifre hatalı"));

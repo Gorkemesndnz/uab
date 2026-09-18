@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * YENI DUZEN iki anahtarli otel mantigi:
  *   - Erisim token'i (oda karti): 15 dk, YALNIZCA tarayici belleginde.
- *   - Yenileme token'i (resepsiyon karti): 7 gun, HttpOnly cerezde,
+ *   - Yenileme token'i (resepsiyon karti): 12 saat, HttpOnly cerezde,
  *     hicbir kapiyi acmaz -- sadece yeni oda karti verir.
  *
  * Kazanc: kullanici hic disari atilmiyor, ama calinan bir erisim
@@ -116,7 +116,7 @@ class RefreshTokenIntegrationTest {
      *
      * HttpOnly olmasaydi sayfadaki herhangi bir XSS acigi 7 GUNLUK
      * token'i dogrudan okurdu. O durumda bu isin tamami ters teperdi:
-     * 1 saatlik bir token yerine 7 gunluk bir hedef koymus olurduk.
+     * 1 saatlik bir token yerine cok daha uzun omurlu bir hedef koymus olurduk.
      */
     @Test
     void yenilemeTokeni_javascriptTarafindanOkunamaz() throws Exception {

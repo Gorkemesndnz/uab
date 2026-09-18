@@ -35,9 +35,26 @@ decisions are recorded as ADRs under [`docs/adr/`](docs/adr/README.md).
 
 ## Ekran Görüntüleri
 
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/01-giris.png" alt="Giriş ekranı: TC kimlik numarası ve şifre alanları">
+      <p align="center"><sub><b>Giriş</b> — TC kimlik no + şifre. Beş hatalı denemeden sonra hesap geçici olarak kilitlenir.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/03-excel-toplu-yukleme.png" alt="Excel ile toplu sonuç yükleme penceresi ve yükleme raporu">
+      <p align="center"><sub><b>Excel ile toplu yükleme</b> — satır bazlı işlenir; hatalı satır diğerlerini durdurmaz, sebebiyle raporlanır.</sub></p>
+    </td>
+  </tr>
+</table>
+
 <p align="center">
-  <img src="docs/images/01-giris.png" alt="Giriş ekranı — TC kimlik no ve şifre ile giriş" width="640">
+  <img src="docs/images/02-yonetim-paneli.png" alt="Yönetim paneli: sınav ve sonuç tabloları, TC numaraları maskeli">
+  <br>
+  <sub><b>Yönetim paneli</b> — sınav ve sonuç yönetimi. Listede TC numaraları maskeli gelir; tamamını görmek ayrı bir uçtan geçer ve denetim kaydına yazılır.</sub>
 </p>
+
+<sub>Görüntülerdeki aday ve sınav bilgileri gösterim için üretilmiş örnek verilerdir; depo boş bir veritabanıyla gelir.</sub>
 
 ---
 

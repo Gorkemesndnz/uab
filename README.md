@@ -33,6 +33,14 @@ decisions are recorded as ADRs under [`docs/adr/`](docs/adr/README.md).
 
 ---
 
+## Ekran Görüntüleri
+
+<p align="center">
+  <img src="docs/images/01-giris.png" alt="Giriş ekranı — TC kimlik no ve şifre ile giriş" width="640">
+</p>
+
+---
+
 ## Ne yapıyor
 
 | Rol | Yapabildikleri |

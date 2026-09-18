@@ -22,9 +22,9 @@ Teslim sonrası girişin **e-devlet** üzerinden yapılması planlanmıştır
 
 | Bileşen | Teknoloji | Port |
 |---------|-----------|------|
-| Backend | Java 21 + Spring Boot | 8080 |
+| Backend | Java 25 + Spring Boot | 8080 |
 | Frontend | React + Vite | 5173 (geliştirme) |
-| Veritabanı | PostgreSQL 16 | 5432 |
+| Veritabanı | PostgreSQL 16 | 5433 (geliştirme) |
 
 ---
 
@@ -35,6 +35,25 @@ Teslim sonrası girişin **e-devlet** üzerinden yapılması planlanmıştır
 Şema **Flyway** ile otomatik oluşur; elle SQL çalıştırmaya gerek yoktur.
 Uygulama ilk açılışta gerekli tabloları kurar.
 
+Geliştirme ortamında veritabanı Docker ile ayağa kaldırılır:
+
+```
+docker compose up -d
+```
+
+Bu, `uab-postgres` adında bir PostgreSQL 16 kabı başlatır ve veriyi
+`pgdata` biriminde saklar — kap silinse bile veri durur.
+
+**Sıra önemlidir:** backend açılırken veritabanına bağlanıp Flyway'i
+çalıştırır. Veritabanı ayakta değilse uygulama hiç açılmaz. Günlük
+çalıştırma sırası: `docker compose up -d` → backend → frontend.
+
+> **Port neden 5433:** `docker-compose.yaml` veritabanını dışarıya 5433
+> olarak açıyor (`"5433:5432"`). Kabın kendi içinde port 5432'dir; 5433
+> yalnızca geliştirme makinesinde, zaten kurulu olabilecek bir PostgreSQL
+> ile çakışmamak içindir. Üretimde böyle bir kısıt yoktur, olağan 5432
+> kullanılabilir.
+
 ### 3.2 Zorunlu ortam değişkenleri
 
 Aşağıdakiler **tanımlı değilse uygulama açılmaz**. Bu bilinçli bir
@@ -43,7 +62,7 @@ güvenlidir.
 
 | Değişken | Açıklama |
 |----------|----------|
-| `DB_URL` | `jdbc:postgresql://sunucu:5432/examresult` |
+| `DB_URL` | `jdbc:postgresql://sunucu:5432/examresult` — geliştirmede `localhost:5433` (bkz. aşağıdaki not) |
 | `DB_USERNAME` | Veritabanı kullanıcısı |
 | `DB_PASSWORD` | Veritabanı parolası |
 | `JWT_SECRET` | Oturum imzalama anahtarı — en az 32 karakter |
@@ -214,8 +233,8 @@ yazılamaz.
 
 | Katman | Test sayısı |
 |--------|-------------|
-| Backend | 203 |
-| Frontend | 45 |
+| Backend | 204 |
+| Frontend | 48 |
 
 ```
 cd backend && ./mvnw test

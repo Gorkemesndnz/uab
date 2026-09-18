@@ -17,7 +17,7 @@ import java.util.Optional;
  * verilirdi; hepsi burada, gerekcesiyle birlikte duruyor.
  *
  * NEDEN CEREZ, NEDEN localStorage DEGIL: localStorage'i JavaScript
- * okuyabilir. Sayfada herhangi bir XSS acigi olsa saldirgan 7 gunluk
+ * okuyabilir. Sayfada herhangi bir XSS acigi olsa saldirgan uzun omurlu
  * token'i dogrudan okurdu -- yani uzun omurlu bir token'i calinabilir
  * yere koymak, korumayi tersine cevirirdi. HttpOnly cerezi JavaScript
  * HIC goremez; XSS olsa bile token okunamaz.

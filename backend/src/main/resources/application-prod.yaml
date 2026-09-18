@@ -57,7 +57,7 @@ app:
       # Yenileme cerezi yalnizca HTTPS uzerinden gonderilsin.
       #
       # Kapali kalsaydi cerez duz HTTP uzerinden de gonderilirdi; araya
-      # giren biri 7 gunluk yenileme token'ini okuyabilirdi. Gelistirmede
+      # giren biri yenileme token'ini okuyabilirdi. Gelistirmede
       # kapali, cunku yerel ortam HTTP -- bkz. application.yaml.
       secure: true
 

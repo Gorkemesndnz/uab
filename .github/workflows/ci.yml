@@ -76,7 +76,7 @@ jobs:
       # Test ciktisi, is kirmizi dondugunde ne oldugunu gormek icin.
       - name: Test raporlarini sakla
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: backend-test-raporlari
           path: backend/target/surefire-reports/

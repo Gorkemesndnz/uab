@@ -1,0 +1,41 @@
+# Satir sonu karakterlerinin depoda nasil duracagi.
+#
+# NEDEN GEREKLI: Windows satirlari CRLF, Linux/macOS ise LF ile bitirir.
+# Bu dosya olmadan, depoya kimin hangi isletim sisteminden yazdigina gore
+# ayni dosya bir CRLF bir LF olarak kaydediliyor; sonrasinda kimse
+# degistirmedigi halde "butun satirlar degismis" gorunen diff'ler cikiyor.
+#
+# Kural: depoda her sey LF. Calisma kopyasinda Windows kullanicisi
+# isterse CRLF gorur, ama depoya giden hali her zaman LF olur.
+* text=auto eol=lf
+
+# --- Calistirilabilir script'ler: CRLF KESINLIKLE OLMAZ ---------------
+#
+# Linux'ta bir script'in ilk satiri "#!/bin/sh" seklindedir. Satir CRLF
+# ile biterse yorumlayici komutu "/bin/sh\r" olarak okur, boyle bir dosya
+# olmadigi icin "bad interpreter" hatasi verir. Windows'ta bu hic
+# gorunmez; hata yalnizca Linux'ta, yani teslim edilen ortamda cikar.
+*.sh    text eol=lf
+mvnw    text eol=lf
+gradlew text eol=lf
+
+# --- Windows'a ozel dosyalar: CRLF kalmali ----------------------------
+#
+# Bunlari cmd.exe calistiriyor ve LF ile sorun yasayabiliyor.
+*.cmd   text eol=crlf
+*.bat   text eol=crlf
+
+# --- Ikili dosyalar: hic dokunma --------------------------------------
+#
+# Bu dosyalarda satir sonu donusumu iceriklerini BOZAR.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.pdf   binary
+*.xlsx  binary
+*.xls   binary
+*.jar   binary
+*.woff  binary
+*.woff2 binary

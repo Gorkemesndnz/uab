@@ -67,6 +67,24 @@ Rol ayrımı `LoginResponse.role` alanına göre yapılır: `ROLE_ADMIN` →
 `/admin`, `ROLE_CANDIDATE` → `/sonuclarim`. Aday elle `/admin` yazsa bile
 `ProtectedRoute` onu kendi sayfasına geri gönderir.
 
+## Mobil Görünüm
+
+Arayüz telefonda da kullanılabilir olmak zorunda: aday sonucuna büyük
+ihtimalle telefondan bakar. Kırılma noktası her yerde **640 piksel**
+(Tailwind'in `sm` sınırı); JavaScript tarafı da aynı sınıra bakar
+(`hooks/useKucukEkran.js`) ki ikisi aynı yerde değişsin.
+
+| Karar | Sebep |
+|---|---|
+| Sonuç kartında rozet, yer kalmayınca sınav adının **üstüne** geçer (`flex-wrap-reverse`) | Yan yana durduğunda rozet sıkışıyor ve Mantine metni kesiyordu: "Başarılı" yerine "BAŞ…", "Değerlendiriliyor" yerine "DEĞERLE…". Adayın sayfaya bakma sebebi tam da o kelime |
+| Form modalları telefonda tam ekran | Ortalanmış pencere kenar boşluklarıyla birlikte formu iyice daraltıyordu. Excel raporu zaten bir tablo, dar pencerede okunmuyor |
+| Girdi yazı boyutu dar ekranda 16 piksel (`index.css`) | iOS Safari, 16 pikselden küçük yazılı bir alana odaklanınca sayfayı kendiliğinden büyütüyor ve geri döndürmüyor |
+| Yönetim panelindeki tablolar yana kayar, karta dönüşmez | Beş sütunlu iki tabloyu karta çevirmek ekranı uzatıyor ve karşılaştırmayı zorlaştırıyor. Kaydırılabildiği tablonun altında yazıyor |
+| Üst başlıktaki TC + rol yazısı dar ekranda gizli | Başlık ve "Çıkış" öncelikli; oturumu kapatma düğmesinin taşması en kötü ihtimal |
+
+Ölçüm: 375 piksel genişlikte sayfa yatay kaymıyor (`scrollWidth == clientWidth`);
+yatay kayan tek şey, `overflow-x-auto` ile bunu kasten yapan tablo kapsayıcısı.
+
 ## Klasör Yapısı
 
 ```
@@ -77,6 +95,8 @@ src/
 ├── auth/
 │   ├── AuthContext.jsx        # oturum durumu, login/logout, sessiz token yenileme
 │   └── useAuth.js             # context'e erişim hook'u
+├── hooks/
+│   └── useKucukEkran.js       # telefon genişliği mi (modalların tam ekran kararı)
 ├── components/
 │   ├── AppHeader.jsx          # üst başlık + çıkış butonu
 │   ├── ProtectedRoute.jsx     # oturum ve rol kontrolü

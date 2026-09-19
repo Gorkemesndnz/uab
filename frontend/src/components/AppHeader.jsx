@@ -26,10 +26,16 @@ export default function AppHeader({ title }) {
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
-        <img src={logo} alt="" className="h-9 w-9" />
-        <span className="font-semibold text-slate-800">{title}</span>
+        <img src={logo} alt="" className="h-9 w-9 shrink-0" />
+        {/*
+          truncate: dar ekranda uzun bir baslik logoyu ve Cikis dugmesini
+          ezmesin. Baslik kisalir, ikisi de yerinde kalir -- Cikis'in
+          ekrandan tasmasi en kotu ihtimal, cunku kullanicinin oturumu
+          kapatmak icin baska bir yolu yok.
+        */}
+        <span className="truncate font-semibold text-slate-800">{title}</span>
 
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto flex shrink-0 items-center gap-4">
           <span className="hidden text-sm text-slate-500 sm:inline">
             {session?.tcNo} · {session?.isAdmin ? 'Yönetici' : 'Aday'}
           </span>

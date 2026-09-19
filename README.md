@@ -179,7 +179,9 @@ Kayıt ekranı yok; iki kullanıcı Flyway seed migration'ı ile geliyor
 
 Veritabanı örnek sınav/sonuç verisiyle gelmez, **boş başlar.** Ekranları
 doldurmak için yönetici hesabıyla girip kayıt ekleyebilir ya da Excel ile
-toplu yükleyebilirsiniz.
+toplu yükleyebilirsiniz. Hazır iki dosya var:
+[`docs/ornek-veri/`](docs/ornek-veri/README.md) — biri sorunsuz yüklenir,
+diğeri kasıtlı hatalı satırlar içerir (hatalı satır diğerlerini durdurmuyor).
 
 ---
 
@@ -247,6 +249,7 @@ Ayrıntılı yapı ve plandan sapmaların gerekçeleri:
 | **[10-SECURITY.md](docs/10-SECURITY.md)** | **Güvenlik tasarımı ve her kararın gerekçesi** |
 | **[11-DEPLOYMENT.md](docs/11-DEPLOYMENT.md)** | **Kurulum, ortam değişkenleri, üretim kontrol listesi** |
 | [adr/](docs/adr/README.md) | 11 mimari karar kaydı |
+| [ornek-veri/](docs/ornek-veri/README.md) | Toplu yükleme için hazır örnek Excel dosyaları |
 
 ---
 

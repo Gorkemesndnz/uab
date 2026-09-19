@@ -11,3 +11,21 @@ body,
 #root {
   height: 100%;
 }
+
+/*
+ * Telefonda form alanlarinin yazi boyutu 16 pikselin altina dusmesin.
+ *
+ * iOS Safari, 16 pikselden kucuk yazili bir alana odaklanildiginda sayfayi
+ * kendiliginden buyutuyor ve geri dondurmuyor; kullanici formun geri kalanini
+ * yatay kaydirarak aramak zorunda kaliyor. Mantine'in "sm" boyutundaki
+ * girdileri 14 piksel oldugu icin yonetim panelindeki arama kutusu ve
+ * modallardaki alanlar bu tuzaga dusuyordu.
+ *
+ * Yalnizca dar ekranlarda eziyoruz: genis ekranda 14 piksel dogru boyut ve
+ * orada boyle bir yakinlastirma davranisi yok.
+ */
+@media (max-width: 639px) {
+  .mantine-Input-input {
+    font-size: 16px;
+  }
+}

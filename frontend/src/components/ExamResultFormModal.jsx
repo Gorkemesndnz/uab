@@ -3,6 +3,7 @@ import { Alert, Button, Modal, Select, Textarea, TextInput } from '@mantine/core
 import { useForm } from '@mantine/form'
 import { createExamResult, updateExamResult } from '../api/endpoints'
 import { errorMessage } from '../api/client'
+import { useKucukEkran } from '../hooks/useKucukEkran'
 
 const STATUS_OPTIONS = [
   { value: 'PENDING', label: 'Değerlendiriliyor' },
@@ -19,6 +20,7 @@ const STATUS_OPTIONS = [
  */
 export default function ExamResultFormModal({ opened, result, exams, onClose, onSaved }) {
   const isEdit = Boolean(result)
+  const kucukEkran = useKucukEkran()
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState(null)
 
@@ -108,6 +110,7 @@ export default function ExamResultFormModal({ opened, result, exams, onClose, on
       title={isEdit ? 'Sonucu Düzenle' : 'Yeni Sonuç'}
       centered
       radius="md"
+      fullScreen={kucukEkran}
     >
       <form onSubmit={form.onSubmit(handleSubmit)} className="flex flex-col gap-4">
         {isEdit ? (

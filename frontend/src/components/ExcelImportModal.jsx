@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Alert, Button, FileInput, Modal, Table } from '@mantine/core'
 import { importExamResults } from '../api/endpoints'
 import { errorMessage } from '../api/client'
+import { useKucukEkran } from '../hooks/useKucukEkran'
 
 /**
  * Excel ile toplu sonuç yükleme.
@@ -39,6 +40,7 @@ function validateFile(file) {
 }
 
 export default function ExcelImportModal({ opened, onClose, onImported }) {
+  const kucukEkran = useKucukEkran()
   const [file, setFile] = useState(null)
   const [fileError, setFileError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
@@ -91,6 +93,9 @@ export default function ExcelImportModal({ opened, onClose, onImported }) {
       centered
       radius="md"
       size="lg"
+      // Telefonda tam ekran: hata raporu bir tablo, dar bir pencerede
+      // okunmuyor. Genis ekranda eskisi gibi ortalanmis pencere.
+      fullScreen={kucukEkran}
       // Yükleme sürerken yanlışlıkla kapatıp "ne oldu" durumunda kalmasın.
       closeOnClickOutside={!submitting}
       closeOnEscape={!submitting}

@@ -29,6 +29,19 @@ function DeleteIcon() {
   )
 }
 
+/**
+ * Telefonda tablolar yana kayiyor (overflow-x-auto). Kaydirilabildigi belli
+ * olmazsa sagdaki sutunlar -- duzenle ve sil dugmeleri dahil -- hic fark
+ * edilmez; ekranda gorunen sey eksik bir tablo gibi durur.
+ */
+function YanaKaydirmaIpucu() {
+  return (
+    <p className="mt-2 text-xs text-slate-500 sm:hidden">
+      Tabloyu yana kaydırarak diğer sütunları görebilirsiniz.
+    </p>
+  )
+}
+
 export default function AdminDashboardPage() {
   const emptyPage = { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }
 
@@ -238,6 +251,8 @@ export default function AdminDashboardPage() {
                 </Table>
               </div>
 
+              <YanaKaydirmaIpucu />
+
               <TablePagination
                 page={exams.page}
                 size={exams.size}
@@ -369,6 +384,8 @@ export default function AdminDashboardPage() {
                   </Table.Tbody>
                 </Table>
               </div>
+
+              <YanaKaydirmaIpucu />
 
               <TablePagination
                 page={results.page}

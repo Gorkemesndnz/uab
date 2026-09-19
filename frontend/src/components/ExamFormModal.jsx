@@ -3,6 +3,7 @@ import { Alert, Button, Modal, Select, TextInput } from '@mantine/core'
 import { useForm } from '@mantine/form'
 import { createExam, updateExam } from '../api/endpoints'
 import { errorMessage } from '../api/client'
+import { useKucukEkran } from '../hooks/useKucukEkran'
 
 /**
  * Sınav oluşturma/düzenleme formu.
@@ -10,6 +11,7 @@ import { errorMessage } from '../api/client'
  */
 export default function ExamFormModal({ opened, exam, onClose, onSaved }) {
   const isEdit = Boolean(exam)
+  const kucukEkran = useKucukEkran()
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState(null)
 
@@ -69,6 +71,7 @@ export default function ExamFormModal({ opened, exam, onClose, onSaved }) {
       title={isEdit ? 'Sınavı Düzenle' : 'Yeni Sınav'}
       centered
       radius="md"
+      fullScreen={kucukEkran}
     >
       <form onSubmit={form.onSubmit(handleSubmit)} className="flex flex-col gap-4">
         <TextInput

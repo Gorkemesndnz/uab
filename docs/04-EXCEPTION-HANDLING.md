@@ -1,124 +1,102 @@
-# Exception Handling Planı
+# Exception Handling
 
 ## 1. Hedef
 
-Kullanıcıya **anlaşılır, tutarlı, bilgi sızdırmayan** hata mesajları göstermek;
-sistemin gerçek hata detayını (stack trace, SQL hatası vb.) **sadece loglara**
-yazmak. Her hata zaman damgası ile loglanır (bkz. `05-LOGGING-AUDIT.md`).
+Kullanıcıya **anlaşılır, tutarlı, bilgi sızdırmayan** hata mesajı göstermek;
+gerçek hata detayını (stack trace, SQL mesajı, iç sınıf adı) **sadece loglara**
+yazmak. Bkz. [05-LOGGING-AUDIT.md](05-LOGGING-AUDIT.md).
 
-## 2. Custom Exception Hiyerarşisi
+## 2. Custom Exception'lar
 
 ```
 RuntimeException
-└── ApplicationException (abstract, base)
-    ├── ResourceNotFoundException        → 404
-    ├── DuplicateResourceException       → 409  (örn. TC no / username / examCode zaten var)
-    ├── InvalidRequestException          → 400  (iş kuralı ihlali, validation dışı)
-    ├── ExcelProcessingException         → 422  (Excel formatı bozuk / satır hatası)
-    ├── AuthenticationFailedException    → 401  (login başarısız)
-    └── UnauthorizedActionException      → 403  (rol yetersiz — @PreAuthorize dışı manuel kontrol)
+├── ResourceNotFoundException       → 404  kayit bulunamadi
+├── DuplicateResourceException      → 409  ayni examCode / ayni (sinav, TC) ikilisi
+├── InvalidCredentialsException     → 401  TC no veya sifre hatali
+├── TooManyLoginAttemptsException   → 429  hesap/IP kilitli
+├── RateLimitExceededException      → 429  dakikalik istek siniri asildi
+├── ExcelImportException            → 400  dosya okunamadi / bicim bozuk
+└── EDevletAuthenticationException  → 401  (edevlet paketinde)
 ```
 
-```java
-public abstract class ApplicationException extends RuntimeException {
-    private final HttpStatus status;
-    private final String errorCode;   // örn. "EXAM_NOT_FOUND"
+**Neden ortak bir `ApplicationException` tabanı yok?** Planda soyut bir taban
+sınıf ve her hatada sabit bir `errorCode` vardı. İkisi de yazılmadı:
 
-    protected ApplicationException(HttpStatus status, String errorCode, String message) {
-        super(message);
-        this.status = status;
-        this.errorCode = errorCode;
-    }
+- Taban sınıf, tek bir `@ExceptionHandler` yazma kolaylığı sağlıyordu; ama
+  bunun karşılığında her hata aynı gövdeden geçtiği için hataya özel mesaj
+  üretmek zorlaşıyordu. Yedi tane exception için yedi küçük handler yazmak,
+  hepsini tek bir if/else zincirine sıkıştırmaktan daha okunur çıktı.
+- `errorCode` alanı, arayüzün koda göre davranış değiştirmesi içindi. Arayüz
+  hiçbir yerde koda bakmadı — durum kodu ve mesaj yetti. Kullanılmayan bir
+  alanı her exception'da taşımak, onu doğru tutma yükümlülüğü getiriyordu.
+
+## 3. GlobalExceptionHandler
+
+`@RestControllerAdvice` ile tek noktadan yakalanıyor. Custom exception'ların
+yanında, kullanıcıya alakasız bir hata gösterecek çerçeve hataları da
+karşılanıyor:
+
+| Yakalanan | Kod | Neden özel olarak ele alındı |
+|---|---|---|
+| `MethodArgumentNotValidException` | 400 | Alan hataları `alan: mesaj` biçiminde birleştirilip döner |
+| `HttpMessageNotReadableException` | 400 | Bozuk JSON veya geçersiz enum değeri |
+| `MethodArgumentTypeMismatchException` | 400 | URL'de UUID beklenen yere `abc` gelmesi |
+| `IllegalArgumentException` | 400 | Java'nın ham mesajı (`No enum constant com.uab.backend.entity...`) iç paket yolunu ifşa ediyordu; temizlenip `Geçersiz değer: 'X'` olarak dönüyor |
+| `InvalidDataAccessApiUsageException` | 400 | Zorunlu bir id null geldiğinde repository bunu fırlatıyor |
+| `MaxUploadSizeExceededException` | 400 | Dosya sınırı aşılınca istek controller'a **hiç ulaşmıyor**; yakalanmasaydı kullanıcı 401/500 gibi alakasız bir hata görürdü |
+| `DataIntegrityViolationException` | 409 | Yarış durumunda kontrolü atlatan unique constraint ihlali |
+| `Throwable` | 500 | Son durak: log'a tam stack trace, ekrana genel mesaj |
+
+`Throwable` handler'ı Spring'in kendi HTTP hatalarını (405, desteklenmeyen
+medya tipi) **yutmaz**; onlar kendi durum kodlarıyla yanıtlanır.
+
+## 4. Hata Yanıt Formatı
+
+```java
+public class ErrorResponse {
+    private int status;              // HTTP durum kodu
+    private String error;            // kodun kisa karsiligi, orn. "Not Found"
+    private String message;          // kullaniciya gosterilecek asil metin
+    private String path;             // hatanin olustugu URL
+    private LocalDateTime timestamp;
 }
 ```
 
-Her alt sınıf sabit bir `errorCode` ile fırlatılır → frontend hata koduna göre
-davranış değiştirebilir (örn. `TC_ALREADY_REGISTERED` için özel mesaj göster).
-
-## 3. Global Exception Handler
-
-```java
-@RestControllerAdvice
-public class GlobalExceptionHandler {
-
-    @ExceptionHandler(ApplicationException.class)
-    ResponseEntity<ErrorResponse> handleApplicationException(ApplicationException ex, HttpServletRequest req);
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest req);
-    // 400 — alan bazlı hata listesi (field, message)
-
-    @ExceptionHandler(AuthenticationException.class)   // Spring Security
-    ResponseEntity<ErrorResponse> handleAuthError(AuthenticationException ex, HttpServletRequest req);
-    // 401
-
-    @ExceptionHandler(AccessDeniedException.class)     // Spring Security
-    ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest req);
-    // 403
-
-    @ExceptionHandler(NoHandlerFoundException.class)
-    ResponseEntity<ErrorResponse> handleNotFound(NoHandlerFoundException ex, HttpServletRequest req);
-    // 404 — bilinmeyen route
-
-    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    ResponseEntity<ErrorResponse> handleMethodNotAllowed(...);
-    // 405
-
-    @ExceptionHandler(Exception.class)
-    ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest req);
-    // 500 — beklenmeyen her şey; burada FULL stack trace ERROR seviyesinde loglanır,
-    // kullanıcıya sadece "Beklenmeyen bir hata oluştu, lütfen tekrar deneyin." döner
-}
-```
-
-`NoHandlerFoundException` yakalanabilmesi için `spring.mvc.throw-exception-if-no-
-handler-found=true` ve `spring.web.resources.add-mappings=false` ayarlanmalı.
-
-## 4. Standart Hata Response Formatı
-
-```java
-public record ErrorResponse(
-    LocalDateTime timestamp,
-    int status,
-    String errorCode,
-    String message,
-    String path,
-    List<FieldError> fieldErrors   // sadece validation hatalarında dolu
-) {}
-
-public record FieldError(String field, String message) {}
-```
-
-Örnek:
 ```json
 {
-  "timestamp": "2026-08-26T14:32:10",
   "status": 404,
-  "errorCode": "EXAM_NOT_FOUND",
+  "error": "Not Found",
   "message": "Belirtilen sınav bulunamadı.",
-  "path": "/api/v1/admin/exams/9c1f...",
-  "fieldErrors": null
+  "path": "/api/admin/exams/9c1f...",
+  "timestamp": "2026-09-21T14:32:10"
 }
 ```
+
+Validation hataları için ayrı bir `fieldErrors` dizisi yok; alan hataları tek
+bir `message` içinde `alan: mesaj; alan: mesaj` biçiminde birleştiriliyor.
 
 ## 5. HTTP Durum Kodu Haritası
 
-| Durum | Kullanım Senaryosu |
+| Durum | Senaryo |
 |---|---|
-| 400 Bad Request | Validation hatası, iş kuralı ihlali |
-| 401 Unauthorized | Token yok/geçersiz/süresi dolmuş |
-| 403 Forbidden | Yetkisiz rol ile erişim |
-| 404 Not Found | Kayıt bulunamadı / bilinmeyen route |
-| 405 Method Not Allowed | Desteklenmeyen HTTP metodu |
-| 409 Conflict | Duplicate kayıt (TC no, examCode, username) |
-| 422 Unprocessable Entity | Excel içeriği işlenemedi |
+| 400 Bad Request | Validation, bozuk gövde, geçersiz enum, dosya çok büyük, Excel bozuk |
+| 401 Unauthorized | Token yok/geçersiz/süresi dolmuş, giriş bilgisi hatalı |
+| 403 Forbidden | Rolü yetmeyen kullanıcı |
+| 404 Not Found | Kayıt bulunamadı |
+| 409 Conflict | Yinelenen kayıt (examCode, aynı sınav + aynı TC) |
+| 429 Too Many Requests | Giriş kilidi veya hız sınırı |
 | 500 Internal Server Error | Beklenmeyen sistem hatası |
+
+Excel için 422 planlanmıştı, 400 kullanıldı: 422 ile 400 arasındaki ayrım
+istemci tarafında hiçbir farklı davranışa yol açmıyordu, iki kodu tutarlı
+ayırmaya çalışmak ise sürekli bir karar yükü getiriyordu.
 
 ## 6. Loglama Bağlantısı
 
-- 4xx hatalar → `WARN` seviyesinde, kısa mesaj + errorCode.
-- 5xx hatalar → `ERROR` seviyesinde, tam stack trace.
-- Her log kaydı otomatik olarak zaman damgası içerir (Logback pattern'i, bkz.
-  `05-LOGGING-AUDIT.md`), ayrıca MDC ile `requestId`/`username` eklenir ki
-  hangi kullanıcının hangi isteğinde hata oluştuğu net anlaşılsın.
-- Kullanıcıya asla stack trace, SQL mesajı veya iç sınıf adı döndürülmez.
+- 4xx → `WARN`, kısa mesaj.
+- 5xx → `ERROR`, tam stack trace.
+- Kullanıcıya asla stack trace, SQL mesajı veya iç sınıf adı dönmez.
+
+Hata loglarında istek bazlı bir korelasyon kimliği (MDC) **yok**; tek örnekli
+bir kurulumda zaman damgası + yol ikilisi isteği bulmaya yetiyor. Dağıtık bir
+kuruluma geçilirse eklenmesi gereken ilk şey bu olur.

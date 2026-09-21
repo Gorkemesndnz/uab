@@ -18,6 +18,12 @@ Katman bazlı paket yapısı kullanılacak: `controller/`, `dto/{request,respons
 `entity/`, `repository/`, `service/{impl}/`, `mapper/`, `security/`,
 `exception/`, `event/`, `audit/`, `excel/`. Bkz. `docs/00-ARCHITECTURE.md` §3.
 
+> **Gerçekleşen (not, 2026-09-21):** Katman bazlı yapı korundu; alt klasörlerin
+> bir kısmı açılmadı (`service/impl/`, `mapper/`, `dto/request|response/`,
+> `event/`). Her birinin gerekçesi
+> [00-ARCHITECTURE.md](../00-ARCHITECTURE.md#3-klasör-yapısı) içindeki "plandan
+> sapmalar" tablosunda.
+
 ## Alternatives Considered
 
 | Alternatif | Neden seçilmedi |

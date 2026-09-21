@@ -77,7 +77,7 @@ uab/
 
 | Planlanan | Gerçekleşen | Neden |
 |---|---|---|
-| `mapper/` (MapStruct) | Yok | Entity↔DTO dönüşümü DTO'ların içinde statik `from()` ile yapıldı; ayrı bir kütüphanenin getirdiği derleme adımı bu boyuttaki projede kazanç getirmiyordu |
+| `mapper/` (MapStruct) | Yok | Entity↔DTO dönüşümü servisin kendi private `toResponse()` metodunda yapıldı; ayrı bir kütüphanenin getirdiği derleme adımı bu boyuttaki projede kazanç getirmiyordu. TC maskeleme gibi alan adı eşleşmesiyle yapılamayacak bir adım zaten elle yazmayı gerektiriyordu |
 | `service/impl/` | Yok | Tek gerçekleştirimi olan arayüz yazmak, dosya sayısını iki katına çıkarıp hiçbir şeyi değiştirilebilir kılmıyor |
 | `dto/request/` + `dto/response/` | Düz `dto/` | 15 dosya için iki alt klasör gezinmeyi kolaylaştırmıyordu |
 | `event/` paketi | `audit/` içinde | Tek kullanıcısı audit olan event'leri ayrı pakete koymak katman değil, klasör üretiyordu |

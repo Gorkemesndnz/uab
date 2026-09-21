@@ -1,25 +1,42 @@
-# Loglama ve Audit Tasarımı
+# Loglama ve Audit
 
-İki farklı loglama katmanı olacak — amaçları farklı, karıştırılmamalı:
+Üç ayrı kayıt var — amaçları farklı, karıştırılmamalı:
 
-1. **Teknik log (Logback → dosya)**: geliştirici/operasyon için — hata ayıklama,
-   istek/yanıt izleme, exception stack trace'leri.
-2. **Audit log (DB → `audit_logs` tablosu)**: iş/güvenlik açısından "kim, ne
-   zaman, ne yaptı" kaydı — admin panelinden sorgulanabilir, silinemez/değiştirilemez.
+1. **Uygulama logu (konsol)**: geliştirici/operasyon için — hata ayıklama,
+   exception stack trace'leri.
+2. **Denetim kaydı dosyası (`logs/audit.log`)**: "kim, ne zaman, ne yaptı"nın
+   dosyaya düşen, 1 yıl saklanan kopyası.
+3. **Denetim kaydı tablosu (`audit_logs`)**: aynı bilginin sorgulanabilir hali —
+   yönetim panelinden filtrelenir.
+
+Dosya ve tablonun ikisinin de olmasının gerekçesi
+[ADR-0007](adr/0007-dual-logging-file-and-db-audit.md)'de.
 
 ## 1. Teknik Loglama (SLF4J + Logback)
 
 ### 1.1 `logback-spring.xml`
-- Console appender (dev profili) + RollingFileAppender (`logs/application.log`,
-  günlük rotation, 30 gün saklama).
-- Pattern zaman damgası zorunlu içerir:
+
+- Uygulama logu **konsola** yazılıyor; Spring Boot'un kendi varsayılan konsol
+  biçimi `defaults.xml` + `console-appender.xml` ile içe aktarılıyor. Container
+  ortamında logun doğru yeri stdout: dosyaya yazmak, container silindiğinde
+  kaybolacak bir yere yazmak demek.
+- Denetim kaydı **ayrı** bir dosyaya gidiyor: `${LOG_DIR}/audit.log`,
+  `RollingFileAppender` ile günlük döndürülüp gzip'leniyor, 365 gün ve 1 GB
+  tavanıyla. Boyut tavanı var ki disk dolup uygulamayı durdurmasın.
+
   ```
-  %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} [%X{requestId}] [%X{username}] - %msg%n
+  %d{yyyy-MM-dd HH:mm:ss} | %msg%n
   ```
-- `%X{requestId}` / `%X{username}` → MDC (Mapped Diagnostic Context) ile
-  bir `RequestLoggingFilter`'da set edilir, tüm log satırlarında hangi isteğe
-  ait olduğu görünür.
-- Ayrı bir `error.log` dosyası sadece `ERROR` seviyesini toplar (hızlı tarama için).
+
+- `AUDIT` logger'ı `additivity="false"` ile tanımlı: denetim satırları yalnızca
+  kendi dosyasına yazılıyor, ayrıca konsola tekrar düşmüyor. Aksi halde aynı
+  kayıt iki yerde görünür, "hangisi asıl" sorusu doğardı.
+- Encoder'da `UTF-8` açıkça belirtilmiş — yoksa Windows'ta Türkçe karakterler
+  cp1254 ile bozuluyor.
+
+Log satırlarında istek bazlı bir korelasyon kimliği (MDC `requestId`) **yok**.
+Tek örnekli bir kurulumda zaman damgası isteği bulmaya yetiyor; dağıtık bir
+kuruluma geçilirse eklenmesi gereken ilk şey bu olur.
 
 ### 1.2 Loglama seviyeleri kullanım kuralı
 
@@ -31,9 +48,16 @@
 | ERROR | Beklenmeyen sistem hataları (5xx, exception stack trace) |
 
 ### 1.3 Request/Response loglama
-`OncePerRequestFilter` tabanlı `RequestLoggingFilter`: her isteğin method, path,
-status code, süresi (ms) INFO seviyesinde loglanır. Hassas alanlar (şifre, token)
-asla loglanmaz — DTO'larda `@ToString.Exclude` / manuel maskeleme.
+
+Her isteği tek tek loglayan bir filtre **yazılmadı**. Planda vardı; vazgeçildi
+çünkü iki sakıncası birden var:
+
+- Gövdeyi loglamak, şifre ve TC kimlik numarasını düz metin olarak diske yazmak
+  demek. Maskeleme eklenebilirdi ama o maskelemenin her yeni alanda güncel
+  tutulması gerekirdi — unutulduğu gün sessizce sızdırırdı.
+- Loglanmaya değer olaylar (giriş, silme, toplu yükleme) zaten denetim kaydına
+  düşüyor. Her isteğin ayrıca loglanması, aynı bilgiyi gürültüyle birlikte ikinci
+  kez yazmak olurdu.
 
 ## 2. Audit Log (DB)
 

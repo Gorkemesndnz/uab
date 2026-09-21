@@ -54,6 +54,12 @@ decisions are recorded as ADRs under [`docs/adr/`](docs/adr/README.md).
   <sub><b>Yönetim paneli</b> — sınav ve sonuç yönetimi. Listede TC numaraları maskeli gelir; tamamını görmek ayrı bir uçtan geçer ve denetim kaydına yazılır.</sub>
 </p>
 
+<p align="center">
+  <img src="docs/images/04-aday-sonuclari.png" alt="Aday ekranı: sınav sonuçları başarılı, başarısız ve değerlendiriliyor durumlarıyla listelenmiş">
+  <br>
+  <sub><b>Aday ekranı</b> — aday yalnızca kendi sonuçlarını görür. Hangi TC'nin sorgulanacağı istemciden gelmez, doğrulanmış token'dan okunur.</sub>
+</p>
+
 <sub>Görüntülerdeki aday ve sınav bilgileri gösterim için üretilmiş örnek verilerdir; depo boş bir veritabanıyla gelir.</sub>
 
 ---
@@ -282,7 +288,7 @@ Ayrıntılı yapı ve plandan sapmaların gerekçeleri:
 | [05-LOGGING-AUDIT.md](docs/05-LOGGING-AUDIT.md) | Logback + denetim kaydı tasarımı |
 | [06-EVENTS.md](docs/06-EVENTS.md) | Application event'ler |
 | [07-EXCEL-IMPORT.md](docs/07-EXCEL-IMPORT.md) | Apache POI ile toplu yükleme akışı |
-| [08-TEST-STRATEGY.md](docs/08-TEST-STRATEGY.md) | Test planı ve edge-case kataloğu |
+| [08-TEST-STRATEGY.md](docs/08-TEST-STRATEGY.md) | Test yapısı, neyin nasıl sınandığı |
 | [09-ROADMAP.md](docs/09-ROADMAP.md) | Faz faz geliştirme sırası ve **ulaşılan durum** |
 | **[10-SECURITY.md](docs/10-SECURITY.md)** | **Güvenlik tasarımı ve her kararın gerekçesi** |
 | **[11-DEPLOYMENT.md](docs/11-DEPLOYMENT.md)** | **Kurulum, ortam değişkenleri, üretim kontrol listesi** |

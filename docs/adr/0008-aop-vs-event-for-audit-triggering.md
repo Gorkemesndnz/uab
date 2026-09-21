@@ -30,6 +30,13 @@ Event listener'lar **senkron** çalışır (varsayılan `@EventListener`) —
 asenkron yapılmıyor çünkü audit kaydının işlemin bir parçası olarak güvenilir
 şekilde yazılması gerekiyor.
 
+> **Gerçekleşen (not, 2026-09-21):** İki mekanizmalı ayrım uygulandı, ama event
+> tarafı yalnızca Spring Security olaylarıyla sınırlı kaldı. `ExamResultCreatedEvent`
+> gibi kendi event sınıflarımız yazılmadı: her birinin tek dinleyicisi denetim
+> kaydı olacaktı ve `@Audited` aynı işi servis metodunun tepesinde görünür
+> biçimde yapıyordu. Listener'ın gerçek adı `AuthAuditEventListener`.
+> Ayrıntı: [06-EVENTS.md](../06-EVENTS.md).
+
 ## Alternatives Considered
 
 | Alternatif | Neden seçilmedi |

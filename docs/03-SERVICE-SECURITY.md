@@ -2,30 +2,40 @@
 
 ## 1. Service Katmanı
 
-Her domain için interface + impl ayrımı (öğretici açıdan — DI/mocking'i net gösterir):
-
 ```
 service/
-├── AuthService.java              → impl/AuthServiceImpl.java
-├── UserService.java              → impl/UserServiceImpl.java
-├── ExamService.java              → impl/ExamServiceImpl.java
-├── ExamResultService.java        → impl/ExamResultServiceImpl.java
-└── AuditService.java             → impl/AuditServiceImpl.java
+├── ExamService.java          sinav CRUD, aktif/pasif
+├── ExamResultService.java    sonuc CRUD, TC maskeleme ve acma
+├── ExcelImportService.java   dosyayi okur, satir satir dogrular
+├── ExcelFileGuard.java       dosya gercekten .xlsx mi
+├── CandidateService.java     adayin kendi sonuclari
+└── AuditLogService.java      denetim kaydi listeleme (okuma)
+
+audit/AuditService.java       denetim kaydi yazma
+security/                     JwtService, RefreshTokenService,
+                              LoginAttemptService, RateLimitService,
+                              TokenRevocationService, UserDetailsServiceImpl
 ```
 
-### Sorumluluklar
+**Neden `interface` + `impl/` ayrımı yok?** Planda her servis için bir arayüz
+ve tek bir gerçekleştirim vardı. Yazılmadı: tek gerçekleştirimi olan arayüz,
+dosya sayısını ikiye katlayıp karşılığında hiçbir şeyi değiştirilebilir
+kılmıyor. Testler de bunu gerektirmedi — birim testler somut sınıfı bağımlılığı
+mock'layarak kuruyor. Diğer plan sapmalarıyla birlikte
+[00-ARCHITECTURE.md](00-ARCHITECTURE.md#3-klasör-yapısı) içinde.
 
-- **AuthService**: login, token refresh. Şifre doğrulama (`BCryptPasswordEncoder`). Register yok — kullanıcılar DB seed verisiyle sabit (bkz. [ADR-0011](adr/0011-tc-no-only-login-no-registration.md)).
-- **UserService**: kullanıcı CRUD (admin), aktif/pasif toggling.
-- **ExamService**: sınav CRUD, aktif/pasif toggling.
-- **ExamResultService**: tekil CRUD + `findByCandidateTcNo(tcNo)` (aday görünümü için) + Excel import orkestrasyonu (parse işini `ExcelImportService`'e devreder, kaydı bu servis yapar).
-- **AuditService**: `record(action, entityType, entityId, detail)` — AOP aspect veya doğrudan servis çağrısıyla tetiklenir (bkz. `05-LOGGING-AUDIT.md`).
+Kimlik doğrulama işini ayrı bir `AuthService` değil, `AuthController` ile
+`security/` altındaki servisler paylaşıyor: token üretimi `JwtService`,
+yenileme/iptal `RefreshTokenService` ve `TokenRevocationService`, başarısız
+deneme sayımı `LoginAttemptService`. Bunlar tek bir "auth" sınıfında toplansaydı
+o sınıf hem şifre doğrulayıp hem token rotasyonu yapıp hem kilit sayacı
+tutacaktı.
 
 ### Katman kuralı
-Controller → Service (interface) → Repository. Service, entity ile çalışır;
-Controller sınırında mapper DTO'ya çevirir. Repository katmanı = Spring Data JPA
-(`interface ExamRepository extends JpaRepository<Exam, UUID>`), bu proje
-kapsamında "DAO katmanı" bu repository'lerdir.
+Controller → Service → Repository. Service entity ile çalışır; DTO'ya dönüşümü
+kendi içindeki private `toResponse()` metoduyla yapar (MapStruct kullanılmadı —
+gerekçe aşağıda §3'te). Repository katmanı Spring Data JPA
+(`interface ExamRepository extends JpaRepository<Exam, UUID>`).
 
 ## 2. Spring Security Mimarisi
 
@@ -41,33 +51,58 @@ kapsamında "DAO katmanı" bu repository'lerdir.
 
 ### 2.2 Endpoint yetkilendirme matrisi
 
+Tam liste [02-API-CONTROLLER-DTO.md](02-API-CONTROLLER-DTO.md#8-yetkilendirme-matrisi)
+içinde; özeti:
+
 | Path | Kural |
 |---|---|
-| `/api/v1/auth/**` | permitAll |
-| `/api/v1/admin/**` | hasRole("ADMIN") |
-| `/api/v1/candidate/**` | hasRole("CANDIDATE") |
+| `POST /api/auth/login`, `/edevlet/login`, `/refresh` | permitAll |
+| `POST /api/auth/logout` | authenticated |
+| `GET /api/candidate/**` | `hasAuthority("ROLE_CANDIDATE")` |
+| `/api/admin/**` | `hasAuthority("ROLE_ADMIN")` |
+| `/swagger-ui/**`, `/v3/api-docs/**` | permitAll |
 | diğer | authenticated |
 
-Ayrıca method-level `@PreAuthorize` örnekleri kritik operasyonlarda kullanılacak
-(örn. `ExamResultServiceImpl.delete`) — hem path-level hem method-level güvenliği
-öğretme amaçlı bilinçli bir tercih.
+Method-level `@PreAuthorize` **kullanılmadı**. Yetki kuralları tek bir yerde —
+`SecurityConfig`'in zincirinde — duruyor. İki ayrı yerde yetki tanımlamak,
+"bu uca kim erişebilir" sorusunun cevabını iki dosyaya böler; ikisi
+çeliştiğinde hangisinin kazandığı da ilk bakışta görünmez.
+
+`hasRole` yerine `hasAuthority("ROLE_...")` yazılıyor: `hasRole` verilen metnin
+başına sessizce `ROLE_` ekliyor, `UserDetailsServiceImpl` ise authority'leri
+zaten `ROLE_` önekiyle üretiyor. Açık yazmak, önekin nereden geldiğini okurken
+tahmin etmeyi gerektirmiyor.
 
 ### 2.3 Şifre ve token
-- `BCryptPasswordEncoder` (strength 12).
-- JWT: access token (kısa ömür, ör. 15 dk) + refresh token (uzun ömür, ör. 12 saat).
-- `JwtProvider`: token üretimi/doğrulama (`io.jsonwebtoken` / jjwt kütüphanesi).
-- Secret key `application.yml` → environment variable'dan okunur (`.env` / OS env),
-  repoya committed edilmez.
+- `BCryptPasswordEncoder` (varsayılan güç: 10).
+- JWT access token 15 dk (`JWT_EXPIRATION_MS`), refresh token 12 saat
+  (`JWT_REFRESH_EXPIRATION_MS`).
+- `JwtService`: token üretimi/doğrulama (jjwt).
+- Refresh token yanıt gövdesinde dönmez, `HttpOnly` çerezle taşınır
+  (`RefreshTokenCookie`) — bkz.
+  [10-SECURITY.md](10-SECURITY.md#hırsızlık-tespiti-rotasyon--zincir).
+- Anahtarlar `application.yaml` içinden environment variable olarak okunur
+  (`.env` / OS env); repoya girmez.
 
 ### 2.4 CORS
-Frontend (Vite dev server, `http://localhost:5173`) için `CorsConfigurationSource`
-bean'i `SecurityConfig` içinde tanımlanır — sadece dev origin'e izin verilir.
+`CorsConfigurationSource` bean'i `SecurityConfig` içinde tanımlı; izin verilen
+origin `CORS_ALLOWED_ORIGINS` ile dışarıdan veriliyor (geliştirmede
+`http://localhost:5173`).
+
+Docker ile ayağa kaldırıldığında CORS **hiç devreye girmez**: nginx hem arayüzü
+sunuyor hem `/api`'yi arkaya proxy'liyor, yani tarayıcı açısından tek origin
+var. Ayrıntı: [00-ARCHITECTURE.md](00-ARCHITECTURE.md#4-docker).
 
 ### 2.5 Security exception entegrasyonu
-`AuthenticationEntryPoint` ve `AccessDeniedHandler` custom implementasyonları,
-401/403 durumlarında da `04-EXCEPTION-HANDLING.md`'deki standart `ErrorResponse`
-formatını dönecek şekilde bağlanır (aksi halde Spring Security kendi default HTML/
-JSON hata sayfasını döner, tutarsızlık yaratır).
+`JwtAuthenticationEntryPoint` (401) ve `JwtAccessDeniedHandler` (403),
+`SecurityConfig`'in `exceptionHandling` bloğuna bağlı. Amaç, bu iki durumun da
+[04-EXCEPTION-HANDLING.md](04-EXCEPTION-HANDLING.md)'deki `ErrorResponse`
+biçiminde dönmesi.
+
+Bunlar olmasaydı 401/403 yanıtları Spring Security'nin kendi varsayılanından
+gelirdi: gövdesi farklı biçimde, bazen tamamen boş. Arayüzün hata mesajını
+okuyan kodu, hatanın nereden geldiğine göre iki ayrı biçim bilmek zorunda
+kalırdı.
 
 ## 3. Entity ↔ DTO Dönüşümü
 

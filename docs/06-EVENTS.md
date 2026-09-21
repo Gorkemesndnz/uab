@@ -1,67 +1,53 @@
-# Application Event Planı
+# Application Event'ler
 
-Spring'in `ApplicationEventPublisher` mekanizmasını öğretici şekilde kullanmak için
-servis katmanındaki bazı yan etkileri (audit tetikleme, ileride e-posta/bildirim gibi
-genişlemeler) event-driven şekilde ayırıyoruz — servis kodu "ne olduğunu" publish eder,
-"bunun sonucunda ne yapılacağını" listener'lar bilir. Bu ayrım, servisleri ince tutar
-ve yeni bir tepki eklemek (örn. ileride bildirim) mevcut servis kodunu değiştirmeden
-yeni bir listener eklemekle mümkün olur.
+Denetim kaydı iki ayrı yoldan tetikleniyor. Hangisinin nerede kullanıldığı ve
+neden, [ADR-0008](adr/0008-aop-vs-event-for-audit-triggering.md)'de:
 
-## 1. Event Sınıfları
+| Yol | Nerede | Neden |
+|---|---|---|
+| **AOP** — `@Audited` + `AuditAspect` | Sınav/sonuç CRUD, Excel yükleme, TC açma | Servisin kendi çağırdığı, tekdüze kaydedilen işlemler |
+| **Event** — `AuthAuditEventListener` | Giriş başarılı / başarısız | Olayı Spring Security üretiyor; servis katmanı bu anı hiç görmüyor |
 
-```java
-public record ExamResultCreatedEvent(UUID resultId, UUID examId, String candidateTcNo, UUID actorId) {}
-public record ExamResultStatusChangedEvent(UUID resultId, ResultStatus oldStatus, ResultStatus newStatus, UUID actorId) {}
-public record ExcelImportCompletedEvent(int totalRows, int successCount, int failedCount, UUID actorId) {}
-public record UserRegisteredEvent(UUID userId, String tcNo, LocalDateTime occurredAt) {}
-```
+## 1. Dinlenen Event'ler
 
-Spring Security'nin kendi event'leri de dinlenecek:
-- `AuthenticationSuccessEvent`
-- `AbstractAuthenticationFailureEvent` (ve alt sınıfları, örn. `AuthenticationFailureBadCredentialsEvent`)
-
-## 2. Listener'lar
+Projede **kendi event sınıfımız yok**; dinlenenler Spring Security'nin
+ürettikleri:
 
 ```java
 @Component
-public class AuditEventListener {
+public class AuthAuditEventListener {
 
     @EventListener
-    public void onExamResultCreated(ExamResultCreatedEvent event) { /* AuditService.record(...) */ }
+    public void onSuccess(AuthenticationSuccessEvent event) { /* LOGIN_SUCCESS */ }
 
     @EventListener
-    public void onExamResultStatusChanged(ExamResultStatusChangedEvent event) { /* ... */ }
+    public void onFailure(AbstractAuthenticationFailureEvent event) { /* LOGIN_FAILURE */ }
 
-    @EventListener
-    public void onExcelImportCompleted(ExcelImportCompletedEvent event) { /* ... */ }
-
-    @EventListener
-    public void onAuthenticationSuccess(AuthenticationSuccessEvent event) { /* AuditAction.LOGIN_SUCCESS */ }
-
-    @EventListener
-    public void onAuthenticationFailure(AbstractAuthenticationFailureEvent event) { /* AuditAction.LOGIN_FAILURE */ }
+    // Cikis, Spring Security'nin urettigi bir olay degil; AuthController
+    // dogrudan cagiriyor.
+    public void recordLogout(String tcNo) { /* LOGOUT */ }
 }
 ```
 
-## 3. Senkron mu, asenkron mu?
+**Neden `ExamResultCreatedEvent` gibi kendi event'lerimiz yok?** Planda vardı.
+Yazılmadı, çünkü her birinin tek bir dinleyicisi olacaktı: denetim kaydı. Tek
+yayıncı ve tek dinleyici arasına event katmanı koymak, doğrudan bir metot
+çağrısını iki dosyaya bölmekten başka bir şey yapmıyordu — üstelik "bu event'i
+kim dinliyor" sorusu artık aramayı gerektiriyordu. Aynı iş `@Audited`
+annotation'ıyla, servis metodunun tepesinde görünür biçimde yapılıyor.
 
-Varsayılan: **senkron** (`@EventListener`). Audit kaydı, işlemin bir parçası
-olarak güvenilir şekilde yazılmalı — asenkron yaparsak (`@Async`) uygulama
-kapanırsa/exception olursa audit kaydı kaybolabilir, bu da audit'in amacını
-zedeler. İleride performans gerekirse `@TransactionalEventListener(phase =
-AFTER_COMMIT)` ile "işlem başarıyla commit olduysa audit yaz" garantisine
-geçilebilir — bu, transaction ile event'lerin ilişkisini öğretmek için iyi bir
-sonraki adım olarak dokümante ediliyor ama ilk sürümde basit tutuyoruz.
+Event mekanizması, gerçekten ihtiyaç olduğu yerde duruyor: giriş denemesi
+servis katmanından geçmiyor, `AuthenticationManager`'ın içinde sonuçlanıyor.
+Oraya AOP ile tutunacak bir metodumuz yok; Spring Security'nin yayınladığı
+olayı dinlemek tek yol.
 
-## 4. Neden AOP (`@Audited`) yerine bazı yerlerde event?
+## 2. Senkron mu, Asenkron mu?
 
-- **AOP (`@Audited` annotation)**: CRUD gibi tekdüze, "her zaman aynı şekilde"
-  kaydedilecek durumlar için (bkz. `05-LOGGING-AUDIT.md`).
-- **Event**: Login/logout gibi servis katmanının doğrudan çağırmadığı,
-  Spring Security'nin kendi ürettiği olaylar için — ya da ileride birden fazla
-  listener'ın aynı olaya tepki vermesi istenirse (örn. hem audit hem gelecekte
-  e-posta bildirimi).
+**Senkron** (`@EventListener`). Denetim kaydı işlemin bir parçası olarak
+yazılmalı; `@Async` ile ayrılsaydı uygulama o anda kapandığında veya listener
+hata aldığında kayıt sessizce kaybolurdu — denetim kaydının varlık sebebi tam
+da kaybolmaması.
 
-İki mekanizmanın da projede bulunması bilinçli bir tercih: AOP ile
-"cross-cutting concern", event ile "publish/subscribe" desenini ayrı ayrı
-görüp karşılaştırabilesin.
+Başarısız giriş için bu ayrıca önemli: kayıt, isteği yavaşlatma pahasına da
+olsa atılmadan yanıt dönmemeli. Saldırı anında en çok ihtiyaç duyulan satırlar
+bunlar.

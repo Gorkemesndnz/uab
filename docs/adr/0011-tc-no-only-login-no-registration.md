@@ -60,6 +60,6 @@ günceller: `User` entity tasarımı hâlâ geçerli (tek entity + role enum) am
   bilinçli olarak kabul edildi.
 - **İleride gözden geçirilecek durum:** İleride birden fazla aday ile test
   etmek gerekirse (örn. Excel import ile çoklu TC no senaryosu), admin
-  panelinden kullanıcı ekleme (`POST /api/v1/admin/users`) eklenebilir — bu,
+  panelinden kullanıcı ekleme (`POST /api/admin/users`) eklenebilir — bu,
   "register" değil "admin'in kullanıcı yönetmesi" olacağından mevcut kararla
   çelişmez, ayrı bir ADR gerektirmez.

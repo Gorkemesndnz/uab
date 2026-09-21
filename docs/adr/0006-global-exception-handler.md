@@ -22,6 +22,13 @@ bir HTTP status ve `errorCode` taşır. Tüm hatalar standart `ErrorResponse`
 formatında döner (timestamp, status, errorCode, message, path, fieldErrors).
 Bkz. `docs/04-EXCEPTION-HANDLING.md`.
 
+> **Gerçekleşen (not, 2026-09-21):** Kararın özü — tek `@RestControllerAdvice`,
+> custom exception'lar, standart `ErrorResponse` — uygulandı. İki ayrıntı
+> değişti: soyut `ApplicationException` tabanı yazılmadı (exception'lar
+> doğrudan `RuntimeException`'dan türüyor) ve `errorCode` / `fieldErrors`
+> alanları kullanılmadı. Gerekçeleriyle birlikte güncel liste
+> [04-EXCEPTION-HANDLING.md](../04-EXCEPTION-HANDLING.md)'de.
+
 ## Alternatives Considered
 
 | Alternatif | Neden seçilmedi |

@@ -1,0 +1,21 @@
+# Derleme baglamina (docker build'e gonderilen dosyalara) GIRMEYECEKLER.
+
+# Kapta "npm ci" kendi kuruyor. Windows'ta kurulmus node_modules'u iceri
+# tasimak hem baglami yuz megabaytlarca buyutur hem de platforma ozel
+# derlenmis paketlerin Linux'ta calismamasina yol acar.
+node_modules/
+
+# Yerelde uretilmis derleme ciktisi. Kap kendi uretiyor; eskisinin iceri
+# sizmasi "degisiklik neden gorunmuyor" tipi hatalara yol acar.
+dist/
+
+# Sirlar imaja girmez.
+.env
+.env.*
+!.env.example
+
+# Gelistirme ortami / imajda isi olmayanlar.
+.vscode/
+.idea/
+coverage/
+calistir.cmd

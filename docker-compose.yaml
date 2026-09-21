@@ -1,3 +1,15 @@
+# Butun sistem tek komutla: "docker compose up -d".
+#
+# Uc kap birlikte kalkar ve birbirini dogru sirada bekler:
+#   postgres  -> veritabani          (disariya 5433)
+#   backend   -> Spring Boot API     (disariya 8080)
+#   frontend  -> React + nginx       (disariya 5173)  <-- tarayicida bu acilir
+#
+# Frontend, gelistirme sunucusuyla AYNI portu (5173) kullaniyor. Bilincli:
+# boylece sistemi nasil calistirdigindan bagimsiz olarak akilda tutulacak
+# tek bir adres var. Ikisi zaten ayni anda calisamaz -- her ikisi de 8080'e
+# ihtiyac duyuyor.
+#
 # Proje adi SABIT tutuluyor.
 #
 # Verilmezse Compose proje adini bulundugu klasorun adindan turetir. Bu
@@ -16,9 +28,132 @@ services:
       POSTGRES_USER: examresult_app
       POSTGRES_PASSWORD: examresult_pass
     ports:
+      # Kabin icinde port 5432'dir; disariya 5433 olarak aciliyor ki
+      # gelistirme makinesinde zaten kurulu olabilecek bir PostgreSQL ile
+      # cakismasin.
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks:
+      - uab
+    healthcheck:
+      # Kap "Up" gorundugu anda Postgres henuz baglanti kabul etmiyor;
+      # birkac saniye daha aciliyor. Bu kontrol olmasaydi backend erken
+      # baglanmaya calisip kapanirdi -- ve hata veritabaninda degil
+      # backend loglarinda gorunurdu.
+      test: ["CMD-SHELL", "pg_isready -U examresult_app -d examresult"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    container_name: uab-backend
+    depends_on:
+      postgres:
+        # "baslamis olmasi" degil "hazir olmasi" bekleniyor. Fark yukaridaki
+        # healthcheck notunda.
+        condition: service_healthy
+    env_file:
+      # JWT ve TC anahtarlari. Bu dosya .gitignore'da; depoda yalnizca
+      # .env.example duruyor. YOKSA compose acikca hata verir -- sessizce
+      # anahtarsiz baslamasindansa durmasi dogru.
+      #   cd backend && cp .env.example .env
+      - backend/.env
+    environment:
+      # Veritabani adresi. application.yaml'daki varsayilan
+      # "localhost:5433" GELISTIRME MAKINESINE gore yazilmis; kabin icinde
+      # "localhost" kabin kendisidir, orada veritabani yok. Kaplar birbirini
+      # servis adiyla bulur, o yuzden "postgres" ve kabin kendi portu 5432.
+      #
+      # Ortam degiskenleri yaml dosyalarindan once gelir, yani bu deger
+      # hangi profil acik olursa olsun gecerlidir.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/examresult
+      SPRING_DATASOURCE_USERNAME: examresult_app
+      SPRING_DATASOURCE_PASSWORD: examresult_pass
+
+      # application.yaml'daki varsayilan da zaten bu adres; burada ACIKCA
+      # yaziyor ki varsayilan degisirse kap sessizce bozulmasin.
+      #
+      # Not: istekler nginx uzerinden ayni kokenden geldigi icin normalde
+      # CORS hic devreye girmez. Bu satir dogrudan 8080'e konusan bir
+      # arac ya da test icin guvenlik agi.
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+
+      # Butun istekler nginx uzerinden geldigi icin backend'in gordugu adres
+      # herkes icin AYNI olurdu: nginx kabinin adresi. O zaman IP bazli
+      # giris kilidi (20 basarisiz deneme) tek bir kullanicinin hatasiyla
+      # HERKESI 15 dakika disarida birakirdi.
+      #
+      # Cozum: nginx'e sabit bir adres verip (asagida) backend'e "yalnizca
+      # bu adresten gelen X-Forwarded-For basligina guven" demek. Backend
+      # boylece gercek istemci adresini gorur. Sabit adres olmadan bu
+      # yapilamaz, cunku Docker adresleri her kalkista degisebilir.
+      TRUSTED_PROXIES: 172.28.0.10
+    ports:
+      # Zorunlu degil -- tarayici backend'e nginx uzerinden ulasiyor. Acik
+      # birakiliyor ki Swagger arayuzu ve elle API denemeleri calissin.
+      - "8080:8080"
+    volumes:
+      # Denetim kaydi kabin icinde kalmamali: kap silinince kayit da
+      # silinirdi. Ayri bir birimde tutuluyor, kap yeniden yaratilsa bile
+      # gecmis duruyor.
+      - denetim-kaydi:/uygulama/logs
+    networks:
+      - uab
+    healthcheck:
+      # Uygulamanin acik OLDUGUNU dogrular, hicbir yetkili uca dokunmadan.
+      # /api/auth/login adresine GET atilinca 401 doner (yalnizca POST
+      # herkese acik). Onemli olan durum kodu degil, HTTP ile CEVAP
+      # verebilmesi: 401 "ayakta ama izin yok" demektir, "baglanti
+      # kurulamadi" demek degildir. Bu yuzden kontrol wget ciktisinda
+      # "HTTP/" gecip gecmedigine bakar -- uygulamaya saglik ucu eklemek
+      # gerekmesin diye.
+      test: ["CMD-SHELL", "wget -S -q -O /dev/null http://127.0.0.1:8080/api/auth/login 2>&1 | grep -q 'HTTP/'"]
+      interval: 10s
+      timeout: 5s
+      # Spring Boot + Flyway ilk acilista yavas; 40 deneme ~7 dakika tolerans.
+      retries: 40
+      start_period: 20s
+
+  frontend:
+    build: ./frontend
+    container_name: uab-frontend
+    depends_on:
+      backend:
+        # nginx, "backend" adini acilista bir kez cozuyor. Backend hazir
+        # degilken kalkarsa "host not found in upstream" deyip kapanir.
+        condition: service_healthy
+    ports:
+      # Gelistirme sunucusunun portuyla ayni -- tek adres (yukaridaki nota
+      # bakiniz). Kaplar ayaktayken "npm run dev" bu portu mesgul bulur ve
+      # acikca hata verir; vite.config.js icindeki strictPort tam bunun icin.
+      - "5173:80"
+    networks:
+      uab:
+        # Sabit adres. Backend'in TRUSTED_PROXIES ayari tam olarak bu
+        # adresi ariyor (yukaridaki nota bakiniz); adres degisirse gercek
+        # istemci IP'si gorunmez olur.
+        ipv4_address: 172.28.0.10
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  uab:
+    ipam:
+      config:
+        # Alt ag ELLE veriliyor, cunku nginx'in sabit bir adrese ihtiyaci
+        # var (bkz. TRUSTED_PROXIES). Docker kendi atadiginda adresler her
+        # kalkista degisebiliyor.
+        #
+        # Bu aralik baska bir Docker agiyla cakisirsa compose acik bir hata
+        # verir; o durumda buradaki ve TRUSTED_PROXIES'teki adresi birlikte
+        # degistirmek yeterlidir.
+        - subnet: 172.28.0.0/24
 
 volumes:
   pgdata:
+  denetim-kaydi:

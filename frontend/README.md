@@ -12,7 +12,10 @@ Sınav Sonuç Görüntüleme Platformu'nun React arayüzü.
 
 ## Çalıştırma
 
-Önce backend'in ayakta olduğundan emin ol (`localhost:8080`), sonra:
+İki yol var.
+
+**Geliştirirken** (kod değişikliği anında görünür): önce backend'in ayakta
+olduğundan emin ol (`localhost:8080`), sonra:
 
 ```bash
 npm install
@@ -20,6 +23,18 @@ npm run dev
 ```
 
 Arayüz `http://localhost:5173` adresinde açılır.
+
+**Kap içinde** (depo kökünden, üç katman birlikte):
+
+```bash
+docker compose up -d
+```
+
+Arayüz yine `http://localhost:5173` — adres iki yolda da aynı. Ama bu yolda
+Vite dev sunucusu yoktur: kod
+`npm run build` ile derlenir ve **nginx** tarafından statik olarak sunulur
+(`Dockerfile`, `nginx.conf`). Değişiklik yaptıysan `--build` eklemen gerekir,
+yoksa eski imaj kalkar.
 
 ### Backend bağlantısı ve CORS
 
@@ -37,6 +52,12 @@ VITE_API_BASE_URL=http://localhost:8080
 Backend'in izin verdiği adresler `CORS_ALLOWED_ORIGINS` ortam değişkeni ile
 belirlenir (varsayılan `http://localhost:5173`). Frontend başka bir adrese
 taşınırsa bu değişken güncellenmeli.
+
+Kap içinde çalışırken aynı işi **nginx** yapar: `/api` istekleri backend
+kabına iletilir, yani tarayıcı açısından her şey tek adresten gelir ve CORS
+hiç devreye girmez. Bunun bir yan faydası daha var — backend'in adresi
+derleme anında imaja gömülmek zorunda kalmıyor, aynı imaj her ortamda
+çalışıyor.
 
 ## Kurum Logosu
 
@@ -116,6 +137,10 @@ src/
 ```
 
 Testler test ettikleri dosyanın yanında durur (`TcNoCell.test.jsx` gibi).
+
+`src/` dışında, klasör kökünde iki dosya daha var: `Dockerfile` (npm ile
+derler, nginx ile sunar) ve `nginx.conf` (statik dosyalar + `/api`
+yönlendirmesi + Excel yüklemesi için gövde boyutu sınırı).
 
 ## Oturum Yönetimi
 

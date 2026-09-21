@@ -10,33 +10,52 @@ güvenlik kararlarının gerekçeleri için [10-SECURITY.md](10-SECURITY.md).
 
 ## 1. Bileşenler
 
-| Bileşen | Teknoloji | Port |
-|---------|-----------|------|
-| Backend | Java 25 + Spring Boot | 8080 |
-| Frontend | React + Vite | 5173 (geliştirme) |
-| Veritabanı | PostgreSQL 16 | 5433 (geliştirme) |
+| Bileşen | Teknoloji | Docker ile | Geliştirme modunda |
+|---------|-----------|-----------|--------------------|
+| Frontend | React + Vite, nginx ile sunulur | 5173 | 5173 (Vite dev sunucusu) |
+| Backend | Java 25 + Spring Boot | 8080 | 8080 |
+| Veritabanı | PostgreSQL 16 | 5433 | 5433 |
+
+Üçü de `docker-compose.yaml` içinde tanımlıdır; `docker compose up -d`
+hepsini birlikte ayağa kaldırır. Geliştirme modunda yalnızca veritabanı
+kapta çalışır, diğer ikisi doğrudan makinede — sebebi [§2.2](#22-geliştirme-modu).
 
 ---
 
 ## 2. Kurulum
 
-### 2.1 Veritabanı
-
-Şema **Flyway** ile otomatik oluşur; elle SQL çalıştırmaya gerek yoktur.
-Uygulama ilk açılışta gerekli tabloları kurar.
-
-Geliştirme ortamında veritabanı Docker ile ayağa kaldırılır:
+### 2.1 Docker ile ayağa kaldırma
 
 ```
 docker compose up -d
 ```
 
-Bu, `uab-postgres` adında bir PostgreSQL 16 kabı başlatır ve veriyi
-`pgdata` biriminde saklar — kap silinse bile veri durur.
+Üç kap birlikte kalkar ve **birbirini doğru sırada bekler**: backend,
+PostgreSQL bağlantı kabul edene kadar başlamaz; frontend'in nginx'i de
+backend ayağa kalkana kadar beklemek zorundadır, çünkü `backend` adını
+açılışta bir kez çözer ve bulamazsa hiç açılmaz.
 
-**Sıra önemlidir:** backend açılırken veritabanına bağlanıp Flyway'i
-çalıştırır. Veritabanı ayakta değilse uygulama hiç açılmaz. Günlük
-çalıştırma sırası: `docker compose up -d` → backend → frontend.
+Şema **Flyway** ile otomatik oluşur; elle SQL çalıştırmaya gerek yoktur.
+Veri `pgdata` biriminde durur — kap silinse bile veri kalır. Denetim kaydı
+(`audit.log`) da ayrı bir birimde tutulur, aynı nedenle.
+
+Tarayıcıda açılacak adres **http://localhost:5173** — geliştirme modundakiyle
+aynı. Bilinçli: sistemi hangi yolla çalıştırdığından bağımsız olarak akılda
+tutulacak tek bir adres var.
+
+> **Neden frontend'in önünde nginx var:** derlenmiş React yalnızca statik
+> dosyalardır, sunucuda Node'a ihtiyaç yoktur. nginx ayrıca `/api`
+> isteklerini backend'e iletir; böylece tarayıcı açısından her şey tek
+> adresten gelir, CORS hiç devreye girmez ve oturum çerezi sorunsuz taşınır.
+
+> **Vekil arkasında gerçek istemci IP'si:** bütün istekler nginx üzerinden
+> geçtiği için backend'in gördüğü adres herkes için aynı olurdu — ve IP
+> bazlı giriş kilidi (20 başarısız deneme) tek bir kullanıcının hatasıyla
+> **herkesi** 15 dakika dışarıda bırakırdı. Bu yüzden compose, nginx'e sabit
+> bir adres verir ve backend'e `TRUSTED_PROXIES` ile "yalnızca bu adresten
+> gelen `X-Forwarded-For` başlığına güven" der. nginx başlığı her seferinde
+> `$remote_addr` ile sıfırdan yazar; istemcinin gönderdiği değer korunmaz,
+> yoksa başlık uydurularak kilit atlanabilirdi.
 
 > **Port neden 5433:** `docker-compose.yaml` veritabanını dışarıya 5433
 > olarak açıyor (`"5433:5432"`). Kabın kendi içinde port 5432'dir; 5433
@@ -44,7 +63,30 @@ Bu, `uab-postgres` adında bir PostgreSQL 16 kabı başlatır ve veriyi
 > ile çakışmamak içindir. Üretimde böyle bir kısıt yoktur, olağan 5432
 > kullanılabilir.
 
-### 2.2 Zorunlu ortam değişkenleri
+**Bu compose dosyası yerel kullanım içindir.** Üretim için eksikleri:
+HTTPS yoktur, `prod` profili kapalıdır (Swagger ve SQL çıktısı açık kalır)
+ve veritabanı parolası dosyanın içinde durur. Üretim kontrol listesi
+[§3](#3-üretim-kontrol-listesi).
+
+### 2.2 Geliştirme modu
+
+Kap içindeki kod anında yenilenmez; bir satır değiştirip sonucu görmek için
+imajı baştan derlemek gerekir. Geliştirirken bu yüzden yalnızca veritabanı
+kapta bırakılır:
+
+```
+docker compose up -d postgres
+cd backend && ./mvnw spring-boot:run
+cd frontend && npm run dev
+```
+
+**Sıra önemlidir:** backend açılırken veritabanına bağlanıp Flyway'i
+çalıştırır. Veritabanı ayakta değilse uygulama hiç açılmaz.
+
+İki yol **aynı anda çalışmaz** — ikisi de 8080 portunu kullanır. Geçiş
+yaparken önce çalışanı kapatın.
+
+### 2.3 Zorunlu ortam değişkenleri
 
 Aşağıdakiler **tanımlı değilse uygulama açılmaz**. Bu bilinçli bir
 tercihtir: eksik ayarla sessizce yanlış yere bağlanmaktansa hata vermesi
@@ -52,12 +94,19 @@ güvenlidir.
 
 | Değişken | Açıklama |
 |----------|----------|
-| `DB_URL` | `jdbc:postgresql://sunucu:5432/examresult` — geliştirmede `localhost:5433` (bkz. aşağıdaki not) |
-| `DB_USERNAME` | Veritabanı kullanıcısı |
-| `DB_PASSWORD` | Veritabanı parolası |
+| `DB_URL` | `jdbc:postgresql://sunucu:5432/examresult` — yalnızca `prod` profilinde zorunlu |
+| `DB_USERNAME` | Veritabanı kullanıcısı — yalnızca `prod` profilinde zorunlu |
+| `DB_PASSWORD` | Veritabanı parolası — yalnızca `prod` profilinde zorunlu |
 | `JWT_SECRET` | Oturum imzalama anahtarı — en az 32 karakter |
 | `TC_SEARCH_KEY` | TC arama anahtarı — Base64, en az 32 bayt |
 | `TC_CIPHER_KEY` | TC şifreleme anahtarı — Base64, **tam** 32 bayt |
+
+> **Yereldeki compose dosyası bu üç `DB_*` değişkenini kullanmaz.** `prod`
+> profili kapalı olduğu için veritabanı adresi `application.yaml`'dan gelir;
+> compose onu `SPRING_DATASOURCE_URL` ile ezer, çünkü oradaki varsayılan
+> (`localhost:5433`) geliştirme makinesine göre yazılmıştır ve kabın içinde
+> `localhost` kabın kendisidir. Üç anahtar ise her iki durumda da zorunludur;
+> compose onları `backend/.env` dosyasından okur.
 
 İsteğe bağlı:
 
@@ -69,7 +118,7 @@ güvenlidir.
 | `RATE_LIMIT_TC_REVEAL_PER_MINUTE` | 60 | TC görüntüleme sınırı |
 | `RATE_LIMIT_EXCEL_IMPORT_PER_HOUR` | 30 | İçe aktarma sınırı |
 
-### 2.3 Anahtar üretimi
+### 2.4 Anahtar üretimi
 
 Üç anahtar da **sunucuyu kuran kişi tarafından, sunucunun kendisinde**
 üretilmelidir. Anahtar bir sohbete, e-postaya, mesaja veya bilet sistemine
@@ -97,7 +146,7 @@ python -c "import base64,secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48
 > Değiştirilmesi gerekiyorsa veri önce eski anahtarla çözülüp yenisiyle
 > yeniden şifrelenmelidir.
 
-### 2.4 Çalıştırma
+### 2.5 Üretimde çalıştırma
 
 ```
 SPRING_PROFILES_ACTIVE=prod java -jar backend.jar
@@ -218,6 +267,16 @@ Bu yüzden depoda iki ayar var ve **değiştirilmemelidir**:
   CRLF ile kaydedilip Linux'ta `bad interpreter` hatası vermesini önler
 - `backend/mvnw` çalıştırma izniyle (`100755`) kayıtlıdır; CI bu izni
   ayrıca kontrol eder
+
+Üçüncü bir iş daha var: `docker compose up --build` ile **üç katmanı birden**
+ayağa kaldırır ve arayüzün gerçekten açıldığını, `/api` yolunun backend'e
+ulaştığını ve React Router adreslerinin 404 vermediğini kontrol eder.
+
+Bu, kaynak kodu doğrulayan iki işin göremediği hataları yakalar: testler
+geçse bile imaj derlenmeyebilir (eksik dosya, `.dockerignore`'a takılan bir
+yol) ya da imajlar derlenip kaplar birbirini bulamayabilir. Bu hataların
+hiçbiri `mvnw test` veya `npm test` ile görünmez — sistemi kurmaya çalışan
+kişi görür.
 
 CI yeşilse kod yalnızca "bir bilgisayarda" değil, teslim edilecek
 ortamda da çalışıyor demektir.

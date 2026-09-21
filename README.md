@@ -121,18 +121,17 @@ neden kullanılmadı, `service/impl` neden yok.
 | Veritabanı | PostgreSQL 16 (Docker) |
 | Frontend | React 19, Vite, Tailwind CSS 4, Mantine 9, React Router 7, Axios |
 | Test | JUnit 5, Mockito, Testcontainers · Vitest, Testing Library |
-| CI | GitHub Actions — her push ve PR'da Linux'ta tam test + derleme |
+| CI | GitHub Actions — her push ve PR'da Linux'ta tam test + derleme + `docker compose` ile uçtan uca kontrol |
 | API dokümantasyonu | springdoc-openapi (Swagger UI, üretimde kapalı) |
 
 ---
 
 ## Hızlı Başlangıç
 
-**Gerekenler:** Docker Desktop, JDK 25, Node.js 22+
+İki yol var: **tek komutla hepsini ayağa kaldırmak** (denemek için) ya da
+**geliştirme modu** (kod değiştirecekseniz).
 
-```bash
-docker compose up -d
-```
+Her ikisinde de önce anahtarlar gerekir — onlarsız backend açılmaz:
 
 ```bash
 cd backend && cp .env.example .env
@@ -141,6 +140,35 @@ cd backend && cp .env.example .env
 `.env` içindeki üç anahtarı doldurun: `JWT_SECRET`, `TC_SEARCH_KEY`,
 `TC_CIPHER_KEY`. Üretme komutları
 [11-DEPLOYMENT.md](docs/11-DEPLOYMENT.md) içinde.
+
+### 1. Tek komut — üç katman birlikte
+
+**Gerekenler:** yalnızca Docker Desktop.
+
+```bash
+docker compose up -d
+```
+
+Arayüz **http://localhost:5173** adresinde açılır. Veritabanı, backend ve
+frontend aynı anda kalkar ve birbirini doğru sırada bekler; makinede JDK ya
+da Node.js kurulu olmasına gerek yoktur — ikisi de kabın içinde, sabitlenmiş
+sürümleriyle çalışır.
+
+İlk çalıştırma birkaç dakika sürer (Maven ve npm bağımlılıkları iner),
+sonrakiler saniyeler alır. Kodu değiştirdiyseniz `docker compose up -d --build`
+ile yeniden derletin. Durdurmak: `docker compose down` — **veriler korunur.**
+
+### 2. Geliştirme modu — kod değiştirecekseniz
+
+**Gerekenler:** Docker Desktop, JDK 25, Node.js 22+
+
+Kap içinde çalışan kod anında yenilenmez: bir satır değiştirip sonucu görmek
+için imajı baştan derlemek gerekir. Geliştirirken bu yüzden yalnızca
+veritabanı Docker'da kalır, backend ve frontend doğrudan makinede çalışır.
+
+```bash
+docker compose up -d postgres
+```
 
 ```bash
 cd backend && ./mvnw spring-boot:run
@@ -156,9 +184,14 @@ Arayüz `http://localhost:5173`, API `http://localhost:8080`, Swagger UI
 > **Windows kısayolu:** kök dizindeki `baslat.cmd` üçünü de sırayla açar,
 > `durdur.cmd` kapatır.
 
-**Üretime alma ayrı bir konudur.** Zorunlu ortam değişkenleri, anahtar üretimi
-ve kontrol listesi: **[docs/11-DEPLOYMENT.md](docs/11-DEPLOYMENT.md)**.
-`SPRING_PROFILES_ACTIVE=prod` açılmazsa Swagger ve SQL çıktısı açık kalır.
+> **İki yol aynı anda çalışmaz:** her ikisi de 8080 portunu kullanıyor.
+> Geçiş yaparken önce çalışanı kapatın (`docker compose down` ya da
+> `durdur.cmd`).
+
+**Üretime alma ayrı bir konudur.** Yukarıdaki compose dosyası yerel kullanım
+içindir: HTTPS yoktur, `prod` profili kapalıdır ve veritabanı parolası dosyada
+durur. Zorunlu ortam değişkenleri, anahtar üretimi ve kontrol listesi:
+**[docs/11-DEPLOYMENT.md](docs/11-DEPLOYMENT.md)**.
 
 ---
 
@@ -211,19 +244,24 @@ görünmez, ancak başkasının makinesinde ortaya çıkar.
 
 ```
 uab/
-├── docker-compose.yaml            PostgreSQL 16
+├── docker-compose.yaml            Üç katmanı birlikte ayağa kaldırır
 ├── .github/workflows/ci.yml       Linux'ta test + derleme
-├── backend/src/main/java/com/uab/backend/
-│   ├── controller/                REST uçları
-│   ├── service/                   İş mantığı + Excel import
-│   ├── repository/ entity/ dto/
-│   ├── security/                  JWT, refresh token, hız sınırı, giriş deneme sayacı
-│   ├── crypto/                    TcNoProtector — TC parmak izi + şifreleme
-│   ├── edevlet/                   E-devlet giriş sınır katmanı
-│   ├── audit/                     AOP + event tabanlı denetim kaydı
-│   ├── exception/                 GlobalExceptionHandler
-│   └── config/                    SecurityConfig, CorsConfig, OpenApiConfig
-├── frontend/src/                  React (api, auth, components, pages)
+├── backend/
+│   ├── Dockerfile                 JDK ile derler, JRE ile çalıştırır
+│   └── src/main/java/com/uab/backend/
+│       ├── controller/            REST uçları
+│       ├── service/               İş mantığı + Excel import
+│       ├── repository/ entity/ dto/
+│       ├── security/              JWT, refresh token, hız sınırı, giriş deneme sayacı
+│       ├── crypto/                TcNoProtector — TC parmak izi + şifreleme
+│       ├── edevlet/               E-devlet giriş sınır katmanı
+│       ├── audit/                 AOP + event tabanlı denetim kaydı
+│       ├── exception/             GlobalExceptionHandler
+│       └── config/                SecurityConfig, CorsConfig, OpenApiConfig
+├── frontend/
+│   ├── Dockerfile                 npm ile derler, nginx ile sunar
+│   ├── nginx.conf                 Statik dosyalar + /api'yi backend'e iletir
+│   └── src/                       React (api, auth, components, pages)
 └── docs/                          Mimari dokümanlar + ADR'ler
 ```
 

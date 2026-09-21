@@ -3,12 +3,17 @@ chcp 65001 >nul
 setlocal
 
 REM ============================================================
-REM  UAB Sinav Sonuc Sistemi - tek tikla baslatma
+REM  UAB Sinav Sonuc Sistemi - tek tikla baslatma (GELISTIRME modu)
 REM  Bu dosyaya cift tiklayin. Uc pencere acilir:
 REM    1) PostgreSQL (Docker, arka planda)
 REM    2) Backend  -> http://localhost:8080
 REM    3) Frontend -> http://localhost:5173
 REM  Kapatmak icin: durdur.cmd
+REM
+REM  Hepsini kap icinde calistirmak isterseniz bu dosyaya degil,
+REM  "docker compose up -d" komutuna ihtiyaciniz var -- o zaman arayuz
+REM  ayni adreste -- http://localhost:5173 -- acilir. Ikisi ayni anda
+REM  calismaz; ikisi de 8080 portuna ihtiyac duyuyor.
 REM ============================================================
 
 cd /d "%~dp0"
@@ -32,8 +37,12 @@ if errorlevel 1 (
 echo  [1/3] Docker calisiyor.
 
 REM --- 2) Veritabani ---
+REM Sadece "postgres" yaziyor, cunku "docker compose up -d" artik backend
+REM ve frontend kaplarini da kaldiriyor. Bu dosya GELISTIRME modu icin:
+REM backend ve frontend makinede calisir ki kod degisikligi aninda gorunsun.
+REM Hepsini kap icinde calistirmak icin dogrudan: docker compose up -d
 echo  [2/3] Veritabani baslatiliyor...
-docker compose up -d
+docker compose up -d postgres
 if errorlevel 1 (
     echo  [HATA] Veritabani baslatilamadi.
     pause

@@ -34,7 +34,7 @@ oturdu. Ulaşılan durum [10-SECURITY.md](10-SECURITY.md) altında anlatılıyor
 
 ```
 uab/
-├── docker-compose.yaml             PostgreSQL servisi
+├── docker-compose.yaml             Üç servis: postgres + backend + frontend
 ├── .github/workflows/ci.yml        Linux'ta test + derleme
 ├── backend/
 │   ├── pom.xml
@@ -84,33 +84,78 @@ uab/
 | `test/unit` + `test/integration` | Paket yanında | Test, test ettiği sınıfın yanında durunca ikisi birlikte taşınıyor ve eksik test göze çarpıyor |
 | `application-dev.yml` | Yok | Varsayılan `application.yaml` zaten geliştirme ayarı; üretim farkları `application-prod.yaml`'da |
 
-## 4. Docker / PostgreSQL
+## 4. Docker
 
-`docker-compose.yaml` sadece PostgreSQL container'ı çalıştırır — backend
-IDE'den lokal çalıştırıldığı için (debug/hot-reload kolaylığı) container'a
-alınmadı.
+`docker-compose.yaml` üç servisi birlikte ayağa kaldırır:
+
+| Servis | İmaj | Dışarıya açılan port |
+|---|---|---|
+| `postgres` | `postgres:16` | 5433 |
+| `backend` | `backend/Dockerfile` — JDK ile derle, JRE ile çalıştır | 8080 |
+| `frontend` | `frontend/Dockerfile` — npm ile derle, nginx ile sun | 5173 |
+
+`docker compose up -d` üçünü birlikte başlatır; geliştirirken
+`docker compose up -d postgres` ile yalnızca veritabanı kaldırılır (kap
+içindeki kod anında yenilenmediği için backend ve frontend doğrudan
+makinede çalıştırılır).
+
+### Kap imajları neden iki aşamalı
+
+Her iki `Dockerfile` da derleme ile çalıştırmayı ayırır. Sebebi aynı:
+derlemek için gereken araçların çalıştırmak için gereği yok.
+
+| | Derleme aşaması | Çalışma aşaması |
+|---|---|---|
+| Backend | `eclipse-temurin:25-jdk` + Maven + kaynak kod | `eclipse-temurin:25-jre-alpine` + tek jar |
+| Frontend | `node:24-alpine` + npm + kaynak kod | `nginx:alpine` + statik dosyalar |
+
+Tek aşamalı yazılsaydı derleyici ve kaynak kod da imaja girerdi: sunucuya
+taşınan paket birkaç kat büyür ve içinde çalışma anında hiç kullanılmayan
+bir derleyici taşırdı. Backend kabı ayrıca **root olarak çalışmaz** —
+kapta bir açık bulunursa saldırgan hiçbir şeye yetkisi olmayan bir
+kullanıcıyla başlar.
+
+### Frontend'in önündeki nginx
+
+Derlenmiş React yalnızca statik dosyadır; sunmak için Node gerekmez. nginx
+ayrıca `/api` isteklerini backend'e iletir, böylece tarayıcı açısından her
+şey tek adresten gelir: CORS hiç devreye girmez, oturum çerezi sorunsuz
+taşınır ve backend'in adresi derleme anında imaja gömülmek zorunda kalmaz.
+
+İki ayrıntı sessiz hataları önlüyor:
+
+- `client_max_body_size 6m` — nginx'in varsayılanı 1 MB, oysa Excel içe
+  aktarma 5 MB'a kadar kabul ediyor. Bu satır olmasa 1 MB'ı aşan dosya
+  backend'e hiç ulaşmadan 413 ile geri dönerdi ve hata backend
+  loglarında **hiç görünmezdi**.
+- `X-Forwarded-For $remote_addr` — `$proxy_add_x_forwarded_for` değil.
+  İkincisi istemcinin gönderdiği başlığın üzerine ekler, backend ise
+  zincirin ilk halkasını gerçek istemci sayar; yani istemci uydurduğu bir
+  adresi başa yazıp IP bazlı giriş kilidini atlayabilirdi. Backend bu
+  başlığa yalnızca `TRUSTED_PROXIES` ile verilen sabit nginx adresinden
+  geldiğinde güvenir (bkz. `ClientIpResolver`).
+
+### Yerel parolalar ve proje adı
 
 ```yaml
 name: uab
 services:
   postgres:
     image: postgres:16
-    container_name: uab-postgres
     environment:
       POSTGRES_DB: examresult
       POSTGRES_USER: examresult_app
       POSTGRES_PASSWORD: examresult_pass
     ports:
       - "5433:5432"          # host 5433 -- yerelde kurulu bir PostgreSQL varsa cakismasin
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-volumes:
-  pgdata:
 ```
 
 Buradaki parola **yalnızca yerel geliştirme** içindir ve kasıtlı olarak
 depoda durur; üretimde veritabanı bilgileri `DB_URL` / `DB_USERNAME` /
 `DB_PASSWORD` ortam değişkenlerinden okunur (bkz. [11-DEPLOYMENT.md](11-DEPLOYMENT.md)).
+JWT ve TC anahtarları hiçbir zaman compose dosyasında durmaz: `backend/.env`
+dosyasından okunur ve o dosya `.dockerignore` ile imajın dışında bırakılır —
+imaja kopyalansa katmanların içinde kalıcı olarak dururdu.
 
 `name: uab` satırı proje adını sabitler. Verilmezse Compose adı bulunduğu
 klasörden türetir; git worktree'leriyle çalışırken her dal ayrı bir volume

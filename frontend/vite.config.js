@@ -22,6 +22,13 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Port meşgulse Vite varsayılan olarak sessizce 5174'e kayar. Burada
+    // bu kapatıldı: kap içindeki arayüz de 5173'te yayın yapıyor, yani
+    // kaplar ayaktayken "npm run dev" demek iki sistemi aynı anda
+    // çalıştırmaya kalkışmak demek. Sessizce başka porta kaysa, tarayıcıda
+    // hangisine baktığın belli olmaz ve "değişikliğim neden görünmüyor"
+    // sorusuna yol açar. Açık hata, sessiz karışıklıktan iyidir.
+    strictPort: true,
     // Backend'de henüz CORS yapılandırması yok. Dev sunucusu /api isteklerini
     // 8080'e kendisi iletirse tarayıcı açısından her şey aynı origin'den gelmiş
     // olur ve CORS devreye girmez. Backend'e CORS eklenince bu proxy kalabilir

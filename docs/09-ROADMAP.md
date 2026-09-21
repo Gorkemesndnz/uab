@@ -11,6 +11,7 @@ ADR olarak kayıtlıdır — "neden böyle yaptık" sorusunun cevabı oradadır.
 ## Faz 0 — Ortam Kurulumu
 İlgili ADR: [0002 - Katman Bazlı Paket Yapısı](adr/0002-layered-package-structure.md)
 - [x] `docker-compose.yaml` ile PostgreSQL ayağa kaldırma
+- [x] Backend ve frontend de kap içine alındı — `docker compose up -d` üç katmanı birlikte kaldırıyor
 - [x] Backend: Spring Initializr ile `backend/` iskeleti (Java 25, Spring Boot 4.1.1, Maven)
 - [x] Frontend: Vite ile `frontend/` iskeleti (React 19, Node 22+)
 

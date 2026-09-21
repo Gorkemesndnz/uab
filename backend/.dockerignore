@@ -1,0 +1,25 @@
+# Derleme baglamina (docker build'e gonderilen dosyalara) GIRMEYECEKLER.
+
+# --- Sirlar: en onemli satir bu -------------------------------------------
+# .env dosyasi JWT ve TC anahtarlarini tutuyor. Imaja kopyalanirsa
+# anahtarlar imaj katmanlarinin icinde kalici olarak durur; imaji alan
+# herkes "docker history" ile cikarabilir. Sirlar imaja degil, calisma
+# aninda ortam degiskeni olarak verilir (bkz. docker-compose.yaml).
+.env
+.env.*
+!.env.example
+
+# --- Derleme ciktisi ------------------------------------------------------
+# Kaptaki derleme bunlari kendi uretir. Windows'ta uretilmis target/
+# klasorunu iceri tasimak hem baglami buyutur hem de yanlislikla eski bir
+# jar'in kullanilmasina yol acabilir.
+target/
+
+# --- Calisma zamani artiklari ---------------------------------------------
+logs/
+
+# --- Gelistirme ortami ----------------------------------------------------
+.idea/
+*.iml
+.vscode/
+calistir.cmd
